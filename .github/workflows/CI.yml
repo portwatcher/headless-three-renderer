@@ -218,6 +218,8 @@ jobs:
 
       - name: Release artifact verification
         working-directory: packages/renderer
+        env:
+          NAPI_RS_ENFORCE_VERSION_CHECK: '1'
         run: pnpm run verify:pack
 
   publish:

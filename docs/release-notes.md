@@ -1,6 +1,6 @@
 # Release Notes
 
-## 0.5.1
+## 0.5.2
 
 - Added `nv12-packed` pools and `renderNv12()` for rawvideo encoders. A GPU
   pass produces tight BT.601 limited-range Y and interleaved UV. The CPU
