@@ -152,7 +152,6 @@ export interface SceneExtractionCache {
 export interface NativeMeshPayloadCache {
   objectIds: WeakMap<object, number>
   payloads: Map<string, CachedNativeMeshPayload>
-  pending: Set<string>
   nextObjectId: number
   nextPayloadId: number
 }

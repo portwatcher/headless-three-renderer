@@ -49,7 +49,7 @@ import {
   extractClippingPlanes,
   flattenClippingPlanes,
 } from './clipping'
-import { ClippingContext, FlattenedMesh, MeshInstance, SceneExtractionCache, ShadowMaterialMode } from './scene.part-001'
+import { CachedNativeMeshPayload, ClippingContext, FlattenedMesh, MeshInstance, SceneExtractionCache, ShadowMaterialMode } from './scene.part-001'
 import { appendShadowOnlyMeshGroup, customShadowMaterialForMode, materialForObjectGroup, meshGeometryExtraction } from './scene.part-003'
 import { appendPoints, appendSprite, invokeObjectRenderCallback } from './scene.part-004'
 import { optionalObjectBoolean } from './scene.part-005'
@@ -106,7 +106,6 @@ export function createSceneExtractionCache(): SceneExtractionCache {
     nativeMeshPayloads: {
       objectIds: new WeakMap(),
       payloads: new Map(),
-      pending: new Set(),
       nextObjectId: 1,
       nextPayloadId: 1,
     },
@@ -125,7 +124,7 @@ export function flattenScene(
   overrideMaterial?: ThreeMaterialLike,
   cache?: SceneExtractionCache,
   callbackContext?: RenderCallbackContext,
-): NativeSceneMesh[] {
+) {
   const meshes: FlattenedMesh[] = []
   const clippingContext: ClippingContext = {
     unionPlanes: globalClippingPlanes,
@@ -134,19 +133,13 @@ export function flattenScene(
   }
   visitObject(scene, camera, meshes, 0, viewportHeight, clippingContext, localClippingEnabled, shadowMaterialMode, materialContext, overrideMaterial, cache, callbackContext)
   const nativeMeshes = nativeMeshesFromSortedFlattened(sortFlattenedMeshes(meshes, sortOptions))
-  if (cache) {
-    applyNativeMeshPayloadCache(nativeMeshes, cache.nativeMeshPayloads)
-  }
-  return nativeMeshes
+  const pendingMeshPayloads = cache && applyNativeMeshPayloadCache(nativeMeshes, cache.nativeMeshPayloads)
+  return { meshes: nativeMeshes, pendingMeshPayloads }
 }
 
-export function commitNativeMeshPayloadCache(cache: SceneExtractionCache): void {
-  const payloads = cache.nativeMeshPayloads
-  for (const signature of payloads.pending) {
-    const cached = payloads.payloads.get(signature)
-    if (cached) cached.ready = true
-  }
-  payloads.pending.clear()
+export function commitNativeMeshPayloadCache(payloads?: Iterable<CachedNativeMeshPayload>): void {
+  if (!payloads) return
+  for (const payload of payloads) payload.ready = true
 }
 
 export function visitObject(

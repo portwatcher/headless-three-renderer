@@ -316,6 +316,32 @@ test('packed I420 fallback is wrtc-shaped BT.601 data with 1.5 B/pixel readback'
   pool.close()
 })
 
+test('synchronous rendering can use a mesh whose first I420 frame is still queued', async (t) => {
+  const renderer = new Renderer()
+  const capability = renderer.getGpuOutputCapabilities().mediaFormats.find(({ format }) => format === 'i420-planes')
+  if (!capability?.supported) return t.skip(capability?.reason ?? 'i420-planes unsupported')
+  const width = 128
+  const height = 128
+  const pool = renderer.createGpuFramePool({ width, height, capacity: 2, format: 'i420-planes' })
+  const view = camera()
+  view.position.z = 5
+  const scene = new THREE.Scene()
+  scene.add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial({ color: 0xff0000 })))
+
+  const warmup = pool.renderI420(new THREE.Scene(), view)
+  const first = pool.renderI420(scene, view)
+  try {
+    const rgba = renderer.render(scene, view, { width, height, format: 'rgba', toneMapping: THREE.NoToneMapping })
+    const center = 4 * (width * (height / 2) + width / 2)
+    assert.deepEqual([...rgba.subarray(center, center + 4)], [255, 0, 0, 255])
+    assert.ok(await first)
+  } finally {
+    await Promise.allSettled([warmup, first])
+    pool.close()
+    renderer.dispose()
+  }
+})
+
 test('I420 caller buffers can be reused without renderer allocations', async (t) => {
   const renderer = new Renderer()
   const capability = renderer.getGpuOutputCapabilities().mediaFormats.find(({ format }) => format === 'i420-planes')

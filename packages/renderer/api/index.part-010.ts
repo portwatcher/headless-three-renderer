@@ -440,9 +440,9 @@ export function renderer_renderCurrentCubeFace_51(this: any, scene: ThreeSceneRo
   }
 
 export function renderer_renderNative_52(this: any, scene: ThreeSceneRootLike, camera: ThreeCameraLike, options: RenderOptions): { buffer: Buffer; nativeScene: NativeRenderScene; nativeCamera: NativeCamera; objectIdEntries?: RenderObjectIdEntry[] } {
-    const { nativeScene, nativeCamera, objectIdEntries } = toNativeInput(scene, camera, options, this.sceneExtractionCache)
+    const { nativeScene, nativeCamera, objectIdEntries, pendingMeshPayloads } = toNativeInput(scene, camera, options, this.sceneExtractionCache)
     const buffer = this.native.render(nativeScene, nativeCamera)
-    commitNativeMeshPayloadCache(this.sceneExtractionCache)
+    commitNativeMeshPayloadCache(pendingMeshPayloads)
     return { buffer, nativeScene, nativeCamera, objectIdEntries }
   }
 
@@ -458,9 +458,9 @@ export function renderer_renderGpuFrame_56(this: any, scene: ThreeSceneRootLike,
   if (renderOptions.target) {
     throw new Error('Renderer.renderGpuFrame does not support CPU-backed render targets')
   }
-  const { nativeScene, nativeCamera } = toNativeInput(scene, camera, { ...renderOptions, format: 'rgba' }, this.sceneExtractionCache)
+  const { nativeScene, nativeCamera, pendingMeshPayloads } = toNativeInput(scene, camera, { ...renderOptions, format: 'rgba' }, this.sceneExtractionCache)
   const lease = this.native.renderGpuFrame(nativeScene, nativeCamera)
-  commitNativeMeshPayloadCache(this.sceneExtractionCache)
+  commitNativeMeshPayloadCache(pendingMeshPayloads)
   return new GpuFrameLease(lease)
 }
 
@@ -488,21 +488,20 @@ export function renderer_createGpuFramePool_57(this: any, options: GpuFramePoolO
     if (resolved.target) throw new Error('GpuFramePool.render does not support CPU-backed render targets')
     return resolved
   }
-  const extractPoolInput = (scene: unknown, camera: unknown, renderOptions: RenderOptions) => {
-    const input = toNativeInput(scene as ThreeSceneRootLike, camera as ThreeCameraLike, renderOptions, this.sceneExtractionCache)
-    commitNativeMeshPayloadCache(this.sceneExtractionCache)
-    return input
-  }
   pool = new GpuFramePool(
     nativePool,
     preparePoolOptions,
     async (reservation, scene, camera, renderOptions) => {
-      const input = extractPoolInput(scene, camera, renderOptions)
-      return pool.renderNative(reservation, input.nativeScene, input.nativeCamera)
+      const input = toNativeInput(scene, camera, renderOptions, this.sceneExtractionCache)
+      const frame = await pool.renderNative(reservation, input.nativeScene, input.nativeCamera)
+      commitNativeMeshPayloadCache(input.pendingMeshPayloads)
+      return frame
     },
     async (reservation, scene, camera, renderOptions, target) => {
-      const input = extractPoolInput(scene, camera, renderOptions)
-      return pool.renderI420Native(reservation, input.nativeScene, input.nativeCamera, target)
+      const input = toNativeInput(scene, camera, renderOptions, this.sceneExtractionCache)
+      const frame = await pool.renderI420Native(reservation, input.nativeScene, input.nativeCamera, target)
+      commitNativeMeshPayloadCache(input.pendingMeshPayloads)
+      return frame
     },
     normalized,
   )

@@ -175,7 +175,7 @@ export function toNativeInput(
   camera: ThreeCameraLike,
   options: RenderOptions,
   sceneExtractionCache?: SceneExtractionCache,
-): { nativeScene: NativeRenderScene; nativeCamera: NativeCamera; objectIdEntries?: RenderObjectIdEntry[] } {
+) {
   validateThreeSceneRoot(scene)
   validateThreeCamera(camera)
   validateUnsupportedRenderOptions(options)
@@ -256,7 +256,7 @@ export function toNativeInput(
     materialRenderStateCache: sceneExtractionCache?.materialRenderStates,
     materialScalarFeatureCache: sceneExtractionCache?.materialScalarFeatures,
   }
-  const flattenedMeshes = flattenScene(
+  const { meshes: flattenedMeshes, pendingMeshPayloads } = flattenScene(
     scene,
     camera,
     size.height,
@@ -356,7 +356,7 @@ export function toNativeInput(
     cameraPosition: cameraWorldPosition(camera),
   }
 
-  return { nativeScene, nativeCamera, objectIdEntries }
+  return { nativeScene, nativeCamera, objectIdEntries, pendingMeshPayloads }
 }
 
 export function normalizedRenderMode(mode: RenderOptions['renderMode']): RenderMode {

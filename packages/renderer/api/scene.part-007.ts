@@ -48,7 +48,7 @@ import {
   extractClippingPlanes,
   flattenClippingPlanes,
 } from './clipping'
-import { ClippingContext, FlattenedMesh, NativeMeshPayloadCache } from './scene.part-001'
+import { CachedNativeMeshPayload, ClippingContext, FlattenedMesh, NativeMeshPayloadCache } from './scene.part-001'
 import { MeshSortInfo, SceneSortOptions, SortKeyOverride } from './scene.part-002'
 import { optionalObjectBoolean } from './scene.part-005'
 import { finiteOrDefault, nativeRenderOrderKey, objectBoundingSphere, pointBillboardCullRadius, renderOrderNumber, renderableMatrixWorldLabel, requiredVec3Like, transformedSphereOutsideFrustum, unsignedSortKey } from './scene.part-008'
@@ -154,7 +154,8 @@ export function nativeMeshesFromSortedFlattened(meshes: FlattenedMesh[]): Native
 
 export const NativeMeshPayloadCacheLimit = 2048
 
-export function applyNativeMeshPayloadCache(meshes: NativeSceneMesh[], cache: NativeMeshPayloadCache): void {
+export function applyNativeMeshPayloadCache(meshes: NativeSceneMesh[], cache: NativeMeshPayloadCache) {
+  const pending = new Set<CachedNativeMeshPayload>()
   for (const mesh of meshes) {
     const signature = nativeMeshPayloadSignature(mesh, cache)
     if (!signature) continue
@@ -184,9 +185,10 @@ export function applyNativeMeshPayloadCache(meshes: NativeSceneMesh[], cache: Na
       delete mesh.uvs
       delete mesh.uvs2
     } else {
-      cache.pending.add(signature)
+      pending.add(cached)
     }
   }
+  return pending
 }
 
 export function nativeMeshPayloadSignature(mesh: NativeSceneMesh, cache: NativeMeshPayloadCache): string | null {
@@ -229,7 +231,6 @@ export function evictNativeMeshPayloads(cache: NativeMeshPayloadCache): void {
     const first = cache.payloads.keys().next()
     if (first.done) return
     cache.payloads.delete(first.value)
-    cache.pending.delete(first.value)
   }
 }
 
