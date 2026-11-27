@@ -19,6 +19,7 @@ export declare class NativeGpuFramePool {
   reserve(): NativeGpuFrameReservation | null
   renderAsync(reservation: NativeGpuFrameReservation, scene: RenderScene, camera: Camera): Promise<NativeGpuMediaFrameLease>
   renderI420Async(reservation: NativeGpuFrameReservation, scene: RenderScene, camera: Camera, target?: Buffer | undefined | null): Promise<NativeCpuI420Frame>
+  renderPackedAsync(reservation: NativeGpuFrameReservation, scene: RenderScene, camera: Camera, target?: Buffer | undefined | null): Promise<NativeCpuI420Frame>
   stats(): NativeGpuFramePoolStats
   close(): void
 }

@@ -5,7 +5,7 @@ use anyhow::{Result, anyhow, bail};
 use super::media_conversion::MediaConverter;
 pub use super::media_format::{GpuFramePoolOptions, MediaOutputFormat, OverflowPolicy};
 use super::media_resources::{
-    I420Layout, MediaFrameResources, create_resources, i420_layout, validate_options,
+    MediaFrameResources, PackedYuvLayout, create_resources, packed_layout, validate_options,
 };
 use super::native_output::{backend_name, native_handle, native_handle_type};
 use super::{Camera, GpuRenderer, MediaWorker, RenderScene};
@@ -121,6 +121,9 @@ impl GpuFramePool {
         scene: &RenderScene,
         camera: &Camera,
     ) -> Result<MediaFrame> {
+        if self.state.options.format == MediaOutputFormat::Nv12Packed {
+            bail!("nv12-packed pools return CPU buffers through renderNv12()")
+        }
         if !Arc::ptr_eq(&reservation.state, &self.state) {
             bail!("GPU frame reservation belongs to another pool")
         }
@@ -219,33 +222,34 @@ impl GpuFramePool {
         &self.state.worker
     }
 
-    pub fn i420_layout(&self) -> Result<I420Layout> {
-        if self.state.options.format != MediaOutputFormat::I420 {
-            bail!("packed I420 output requires an i420-planes pool")
+    pub fn packed_layout(&self) -> Result<PackedYuvLayout> {
+        if !matches!(
+            self.state.options.format,
+            MediaOutputFormat::I420 | MediaOutputFormat::Nv12Packed
+        ) {
+            bail!("packed video output requires an i420-planes or nv12-packed pool")
         }
-        Ok(i420_layout(
+        Ok(packed_layout(
+            self.state.options.format,
             self.state.options.width,
             self.state.options.height,
         ))
     }
 
-    pub fn render_i420_reserved(
+    pub fn render_packed_reserved(
         &self,
         mut reservation: FrameReservation,
         scene: &RenderScene,
         camera: &Camera,
         output: &mut [u8],
-    ) -> Result<I420Layout> {
-        if self.state.options.format != MediaOutputFormat::I420 {
-            bail!("packed I420 output requires an i420-planes pool")
-        }
+    ) -> Result<PackedYuvLayout> {
         if !Arc::ptr_eq(&reservation.state, &self.state) {
             bail!("GPU frame reservation belongs to another pool")
         }
-        let layout = self.i420_layout()?;
+        let layout = self.packed_layout()?;
         if output.len() != layout.byte_length {
             bail!(
-                "packed I420 target must contain exactly {} bytes, received {}",
+                "packed video target must contain exactly {} bytes, received {}",
                 layout.byte_length,
                 output.len()
             )
@@ -268,9 +272,9 @@ impl GpuFramePool {
                 &mut encode_conversion,
             )?;
             let readback = resources
-                .i420_readback
+                .packed_readback
                 .as_ref()
-                .expect("I420 readback buffer");
+                .expect("packed video readback buffer");
             let (sender, receiver) = mpsc::channel();
             readback
                 .slice(..)
@@ -280,8 +284,8 @@ impl GpuFramePool {
             self.wait_for_media_completion(submission)?;
             receiver
                 .recv()
-                .map_err(|_| anyhow!("packed I420 readback callback was not delivered"))?
-                .map_err(|error| anyhow!("failed to map packed I420 readback: {error}"))?;
+                .map_err(|_| anyhow!("packed video readback callback was not delivered"))?
+                .map_err(|error| anyhow!("failed to map packed video readback: {error}"))?;
             let mapped = readback.slice(..).get_mapped_range();
             output.copy_from_slice(&mapped[..layout.byte_length]);
             drop(mapped);

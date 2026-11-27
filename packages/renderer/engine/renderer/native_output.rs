@@ -11,6 +11,7 @@ pub struct GpuOutputCapabilities {
     pub encoder_prerequisites_ready: bool,
     pub encoder_prerequisites_detail: String,
     pub nv12_planes_supported: bool,
+    pub nv12_packed_supported: bool,
     pub p010_planes_supported: bool,
     pub i420_planes_supported: bool,
 }
@@ -43,6 +44,7 @@ impl GpuRenderer {
             encoder_prerequisites_ready: self.encoder_prerequisites.ready,
             encoder_prerequisites_detail: self.encoder_prerequisites.detail.clone(),
             nv12_planes_supported: self.media_nv12_planes_supported,
+            nv12_packed_supported: self.device.limits().max_storage_buffers_per_shader_stage > 0,
             p010_planes_supported: self.media_p010_planes_supported,
             i420_planes_supported: self.media_i420_planes_supported,
         }

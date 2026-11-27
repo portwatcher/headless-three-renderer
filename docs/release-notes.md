@@ -1,5 +1,15 @@
 # Release Notes
 
+## 0.5.0
+
+- Added `nv12-packed` pools and `renderNv12()` for rawvideo encoders. A GPU
+  pass produces tight BT.601 limited-range Y and interleaved UV. The CPU
+  receives 1.5 bytes per pixel, ready for FFmpeg's NV12 input and VAAPI upload.
+- Packed video frames transfer geometry in contiguous buffers. Static mesh
+  attributes can be reused across animated frames.
+- Fixed an asynchronous mesh-cache race when a synchronous render used the
+  same geometry before the queued render installed its buffers.
+
 ## 0.4.5
 
 - sRGB output uses the sRGB transfer function of Three.js `sRGBTransferOETF`

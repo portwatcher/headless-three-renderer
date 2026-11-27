@@ -501,7 +501,7 @@ export function renderer_createGpuFramePool_57(this: any, options: GpuFramePoolO
     async (reservation, scene, camera, renderOptions, target) => {
       const input = toNativeInput(scene, camera, renderOptions, this.sceneExtractionCache)
       packVideoMeshStreams(input.nativeScene)
-      const frame = await pool.renderI420Native(reservation, input.nativeScene, input.nativeCamera, target)
+      const frame = await pool.renderPackedNative(reservation, input.nativeScene, input.nativeCamera, target)
       commitNativeMeshPayloadCache(input.pendingMeshPayloads)
       return frame
     },

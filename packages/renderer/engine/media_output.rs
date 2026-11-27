@@ -320,37 +320,59 @@ impl NativeGpuFramePool {
         camera: Camera,
         target: Option<Buffer>,
     ) -> napi::Result<Object<'static>> {
+        if self.pool.options().format != MediaOutputFormat::I420 {
+            return Err(napi::Error::from_reason(
+                "packed I420 output requires an i420-planes pool",
+            ));
+        }
+        self.render_packed_async(env, reservation, scene, camera, target)
+    }
+
+    #[napi(ts_return_type = "Promise<NativeCpuI420Frame>")]
+    pub fn render_packed_async(
+        &self,
+        env: Env,
+        reservation: &mut NativeGpuFrameReservation,
+        scene: RenderScene,
+        camera: Camera,
+        target: Option<Buffer>,
+    ) -> napi::Result<Object<'static>> {
         let reservation = reservation.reservation.take().ok_or_else(|| {
             napi::Error::from_reason("GPU frame reservation has already been consumed".to_owned())
         })?;
-        let layout = self.pool.i420_layout().map_err(to_napi_error)?;
+        let layout = self.pool.packed_layout().map_err(to_napi_error)?;
         let mut data = target.unwrap_or_else(|| Buffer::from(vec![0; layout.byte_length]));
         if data.len() != layout.byte_length {
             return Err(napi::Error::from_reason(format!(
-                "packed I420 target must contain exactly {} bytes, received {}",
+                "packed video target must contain exactly {} bytes, received {}",
                 layout.byte_length,
                 data.len()
             )));
         }
         let width = self.pool.options().width;
         let height = self.pool.options().height;
+        let format = if self.pool.options().format == MediaOutputFormat::I420 {
+            "I420"
+        } else {
+            "NV12"
+        };
         let (deferred, promise) = env.create_deferred()?;
         let pool = Arc::clone(&self.pool);
         self.pool
             .worker()
             .schedule(move || {
                 let result = pool
-                    .render_i420_reserved(reservation, &scene, &camera, &mut data)
+                    .render_packed_reserved(reservation, &scene, &camera, &mut data)
                     .map(|layout| NativeCpuI420Frame {
                         width,
                         height,
                         data,
-                        format: "I420".to_owned(),
+                        format: format.to_owned(),
                         color_matrix: "bt601".to_owned(),
                         color_range: "limited".to_owned(),
                         chroma_siting: "centered-2x2-box".to_owned(),
-                        strides: layout.strides.to_vec(),
-                        offsets: layout.offsets.to_vec(),
+                        strides: layout.strides[..layout.plane_count].to_vec(),
+                        offsets: layout.offsets[..layout.plane_count].to_vec(),
                         byte_length: layout.byte_length as u32,
                         gpu_readback_bytes: layout.gpu_readback_bytes as u32,
                     })

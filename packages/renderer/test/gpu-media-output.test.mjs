@@ -403,3 +403,40 @@ test('I420 caller buffers can be reused without renderer allocations', async (t)
   assert.equal(stats.inFlight, 0)
   pool.close()
 })
+
+test('packed NV12 gives rawvideo a tight BT.601 Y+UV buffer, including an unaligned last row', async (t) => {
+  const renderer = new Renderer()
+  const capability = renderer.getGpuOutputCapabilities().mediaFormats.find(({ format }) => format === 'nv12-packed')
+  if (!capability?.supported) return t.skip(capability?.reason ?? 'nv12-packed unsupported')
+  const width = 6
+  const height = 6
+  const lumaLength = width * height
+  const target = Buffer.alloc(lumaLength * 1.5)
+  const pool = renderer.createGpuFramePool({ width, height, capacity: 1, format: 'nv12-packed' })
+  const options = { width, height, format: 'rgba', toneMapping: THREE.NoToneMapping }
+  const view = camera()
+  try {
+    for (const scene of [patternScene(), solidScene(0, 0, 1)]) {
+      const planar = convertI420Reference(renderer.render(scene, view, options), width, height)
+      const expected = Buffer.from(planar)
+      for (let index = 0; index < lumaLength / 4; index += 1) {
+        expected[lumaLength + 2 * index] = planar[lumaLength + index]
+        expected[lumaLength + 2 * index + 1] = planar[lumaLength * 1.25 + index]
+      }
+      const frame = await pool.renderNv12(scene, view, options, target)
+      assert.ok(frame)
+      assert.strictEqual(frame.data, target)
+      assert.equal(frame.format, 'NV12')
+      assert.equal(frame.colorMatrix, 'bt601')
+      assert.equal(frame.colorRange, 'limited')
+      assert.deepEqual(frame.strides, [width, width])
+      assert.deepEqual(frame.offsets, [0, lumaLength])
+      assert.equal(frame.byteLength, 54)
+      assert.equal(frame.gpuReadbackBytes, 56)
+      assertNear(frame.data, expected)
+    }
+  } finally {
+    pool.close()
+    renderer.dispose()
+  }
+})

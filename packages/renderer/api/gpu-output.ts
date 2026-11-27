@@ -31,13 +31,13 @@ export interface EncoderSurfaceOutputCapability {
   prerequisites: string
 }
 
-export type GpuMediaOutputFormat = 'rgba8unorm' | 'nv12-planes' | 'p010-planes' | 'i420-planes'
+export type GpuMediaOutputFormat = 'rgba8unorm' | 'nv12-planes' | 'p010-planes' | 'i420-planes' | 'nv12-packed'
 export type GpuFramePoolOverflowPolicy = 'error' | 'drop-newest'
 
 export interface GpuMediaFormatCapability {
   format: GpuMediaOutputFormat
   supported: boolean
-  storage: 'single-texture' | 'separate-textures' | 'separate-textures+packed-cpu-fallback'
+  storage: 'single-texture' | 'separate-textures' | 'separate-textures+packed-cpu-fallback' | 'packed-cpu'
   planeFormats: string[]
   reason?: string
   colorMatrix?: 'bt601' | 'bt709'
@@ -98,6 +98,15 @@ export interface CpuI420Frame {
   gpuReadbackBytes: number
 }
 
+/** Tight Y followed by interleaved UV, ready for an NV12 rawvideo input. */
+export interface CpuNv12Frame extends Omit<CpuI420Frame, 'format' | 'strides' | 'offsets'> {
+  format: 'NV12'
+  strides: [number, number]
+  offsets: [number, number]
+}
+
+type CpuPackedFrame = CpuI420Frame | CpuNv12Frame
+
 export interface DmaBufPlane {
   fd: number
   offset: number
@@ -150,7 +159,7 @@ interface NativeGpuMediaFrameLeaseLike {
 interface NativeGpuFramePoolLike {
   reserve(): NativeGpuFrameReservationLike | null
   renderAsync(reservation: NativeGpuFrameReservationLike, scene: unknown, camera: unknown): Promise<NativeGpuMediaFrameLeaseLike>
-  renderI420Async(reservation: NativeGpuFrameReservationLike, scene: unknown, camera: unknown, target?: Buffer): Promise<CpuI420Frame>
+  renderPackedAsync(reservation: NativeGpuFrameReservationLike, scene: unknown, camera: unknown, target?: Buffer): Promise<CpuPackedFrame>
   stats(): GpuFramePoolStats
   close(): void
 }
@@ -267,23 +276,23 @@ type PoolInputPrepare = (
   options: RenderOptions,
 ) => RenderOptions
 
-type PoolI420Render = (
+type PoolPackedRender = (
   reservation: NativeGpuFrameReservationLike,
   scene: ThreeSceneRootLike,
   camera: ThreeCameraLike,
   options: RenderOptions,
   target?: Buffer,
-) => Promise<CpuI420Frame | null>
+) => Promise<CpuPackedFrame>
 
 /** Fixed-size reusable GPU output pool with explicit overflow and lease semantics. */
 export class GpuFramePool {
-  private readonly i420TargetsInFlight = new Set<Buffer>()
+  private readonly packedTargetsInFlight = new Set<Buffer>()
 
   constructor(
     private readonly nativePool: NativeGpuFramePoolLike,
     private readonly prepareInput: PoolInputPrepare,
     private readonly renderFrame: PoolRender,
-    private readonly renderI420Frame: PoolI420Render,
+    private readonly renderPackedFrame: PoolPackedRender,
     readonly options: Required<GpuFramePoolOptions>,
   ) {}
 
@@ -292,6 +301,9 @@ export class GpuFramePool {
     camera: ThreeCameraLike,
     options: RenderOptions = {},
   ): Promise<GpuMediaFrameLease | null> {
+    if (this.options.format === 'nv12-packed') {
+      return Promise.reject(new Error('nv12-packed pools return CPU buffers through renderNv12()'))
+    }
     let preparedOptions: RenderOptions
     try {
       preparedOptions = this.prepareInput(scene, camera, options)
@@ -321,8 +333,35 @@ export class GpuFramePool {
     options: RenderOptions = {},
     target?: Buffer,
   ): Promise<CpuI420Frame | null> {
-    if (this.options.format !== 'i420-planes') {
-      return Promise.reject(new Error('GpuFramePool.renderI420 requires format "i420-planes"'))
+    return this.renderPacked(scene, camera, options, target, 'I420')
+  }
+
+  /** Renders NV12 for a rawvideo encoder, using a dedicated GPU packing pass. */
+  renderNv12(
+    scene: ThreeSceneRootLike,
+    camera: ThreeCameraLike,
+    options: RenderOptions = {},
+    target?: Buffer,
+  ): Promise<CpuNv12Frame | null> {
+    return this.renderPacked(scene, camera, options, target, 'NV12')
+  }
+
+  private renderPacked(
+    scene: ThreeSceneRootLike, camera: ThreeCameraLike, options: RenderOptions,
+    target: Buffer | undefined, format: 'I420',
+  ): Promise<CpuI420Frame | null>
+  private renderPacked(
+    scene: ThreeSceneRootLike, camera: ThreeCameraLike, options: RenderOptions,
+    target: Buffer | undefined, format: 'NV12',
+  ): Promise<CpuNv12Frame | null>
+  private renderPacked(
+    scene: ThreeSceneRootLike, camera: ThreeCameraLike, options: RenderOptions,
+    target: Buffer | undefined, format: CpuPackedFrame['format'],
+  ): Promise<CpuPackedFrame | null> {
+    const poolFormat = format === 'I420' ? 'i420-planes' : 'nv12-packed'
+    const method = format === 'I420' ? 'renderI420' : 'renderNv12'
+    if (this.options.format !== poolFormat) {
+      return Promise.reject(new Error(`GpuFramePool.${method} requires format "${poolFormat}"`))
     }
     if (target && (
       !Buffer.isBuffer(target)
@@ -331,11 +370,11 @@ export class GpuFramePool {
       || target.byteLength !== this.options.width * this.options.height * 1.5
     )) {
       return Promise.reject(new Error(
-        'GpuFramePool.renderI420 target must be an exact standalone Buffer with byteOffset 0 and no larger backing store',
+        `GpuFramePool.${method} target must be an exact standalone Buffer with byteOffset 0 and no larger backing store`,
       ))
     }
-    if (target && this.i420TargetsInFlight.has(target)) {
-      return Promise.reject(new Error('GpuFramePool.renderI420 target is already in use'))
+    if (target && this.packedTargetsInFlight.has(target)) {
+      return Promise.reject(new Error(`GpuFramePool.${method} target is already in use`))
     }
     let preparedOptions: RenderOptions
     try {
@@ -350,12 +389,12 @@ export class GpuFramePool {
       return Promise.reject(error)
     }
     if (!reservation) return Promise.resolve(null)
-    if (target) this.i420TargetsInFlight.add(target)
+    if (target) this.packedTargetsInFlight.add(target)
     const pending = this.withReservation(
       reservation,
-      () => this.renderI420Frame(reservation, scene, camera, preparedOptions, target),
+      () => this.renderPackedFrame(reservation, scene, camera, preparedOptions, target),
     )
-    return target ? pending.finally(() => this.i420TargetsInFlight.delete(target)) : pending
+    return target ? pending.finally(() => this.packedTargetsInFlight.delete(target)) : pending
   }
 
   /** @internal */
@@ -365,13 +404,13 @@ export class GpuFramePool {
   }
 
   /** @internal */
-  renderI420Native(
+  renderPackedNative(
     reservation: NativeGpuFrameReservationLike,
     scene: unknown,
     camera: unknown,
     target?: Buffer,
-  ): Promise<CpuI420Frame> {
-    return this.nativePool.renderI420Async(reservation, scene, camera, target)
+  ): Promise<CpuPackedFrame> {
+    return this.nativePool.renderPackedAsync(reservation, scene, camera, target)
   }
 
   stats(): GpuFramePoolStats { return this.nativePool.stats() }

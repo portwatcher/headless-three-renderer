@@ -40,6 +40,7 @@ Always inspect `renderer.getGpuOutputCapabilities().mediaFormats`.
 | `nv12-planes` | Separate `r8unorm-y` and `rg8unorm-uv` textures | GPU compute, BT.709 limited range | No |
 | `p010-planes` | Separate `r16unorm-y10-msb` and `rg16unorm-uv10-msb` textures | GPU compute, BT.709 limited range | No |
 | `i420-planes` | Separate `r8unorm-y`, `r8unorm-u`, and `r8unorm-v` textures plus a packed buffer | GPU compute, BT.601 limited range | CPU fallback only |
+| `nv12-packed` | One tight packed CPU buffer with Y and interleaved UV | GPU compute, BT.601 limited range | CPU upload only |
 
 The NV12/P010 formats are deliberately named `*-planes`. They contain real Y and
 interleaved UV samples, but they are two ordinary GPU textures—not one native
@@ -51,6 +52,21 @@ P010 stores 10-bit limited-range codes in bits 15..6 of each little-endian
 16-bit word; bits 5..0 are zero. The code ranges are Y 64..940 and UV 64..960
 with neutral chroma 512. Support is enabled only when the adapter exposes
 writable R16/RG16 normalized storage textures.
+
+## Packed NV12 for FFmpeg
+
+Create a pool with `format: 'nv12-packed'` and call
+`await pool.renderNv12(scene, camera, options, target)`. Check that format's
+capability first. The result has `format: 'NV12'`, strides `[width, width]`,
+offsets `[0, width * height]`, and a tight 1.5-byte-per-pixel Buffer. Width and
+height must be even. The optional standalone target follows the same lifetime
+rules as I420 below. Keep it unmodified until the downstream write completes.
+
+Use FFmpeg rawvideo input with `-pixel_format nv12`. For VAAPI, a
+`-vf hwupload` filter uploads the buffer and `h264_vaapi` encodes it. Set the
+stream's matrix to `smpte170m` and range to `tv` to match the BT.601
+limited-range conversion. The GPU writes the encoded layout directly in one
+compute pass. The CPU readback and VAAPI upload are both still required.
 
 ## Packed CPU I420 fallback
 

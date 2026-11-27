@@ -2,18 +2,18 @@ use anyhow::{Result, bail};
 
 use super::MediaOutputFormat;
 use super::media_resources::MediaFrameResources;
-use super::media_resources::i420_layout;
 
 pub(super) struct MediaConverter {
     format: MediaOutputFormat,
     conversion_pipeline: Option<wgpu::ComputePipeline>,
     i420_pack_pipeline: Option<wgpu::ComputePipeline>,
+    nv12_pack_pipeline: Option<wgpu::ComputePipeline>,
 }
 
 impl MediaConverter {
     pub(super) fn new(device: &wgpu::Device, format: MediaOutputFormat) -> Result<Self> {
         let conversion_pipeline = match format {
-            MediaOutputFormat::Rgba8 => None,
+            MediaOutputFormat::Rgba8 | MediaOutputFormat::Nv12Packed => None,
             MediaOutputFormat::Nv12 => Some(create_conversion_pipeline(
                 device,
                 include_str!("../shader/media_nv12.wgsl"),
@@ -51,6 +51,8 @@ impl MediaConverter {
             format,
             conversion_pipeline,
             i420_pack_pipeline,
+            nv12_pack_pipeline: (format == MediaOutputFormat::Nv12Packed)
+                .then(|| create_nv12_pack_pipeline(device)),
         })
     }
 
@@ -59,10 +61,15 @@ impl MediaConverter {
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
         resources: &MediaFrameResources,
-        copy_packed_i420_to_readback: bool,
+        copy_to_readback: bool,
     ) -> Result<()> {
+        if let Some(pipeline) = &self.nv12_pack_pipeline {
+            encode_nv12_pack(device, encoder, pipeline, resources);
+            copy_packed_output(encoder, resources);
+            return Ok(());
+        }
         let Some(pipeline) = &self.conversion_pipeline else {
-            if copy_packed_i420_to_readback {
+            if copy_to_readback {
                 bail!("packed I420 readback requires an i420-planes converter")
             }
             return Ok(());
@@ -103,20 +110,10 @@ impl MediaConverter {
         }
         if let Some(pack_pipeline) = &self.i420_pack_pipeline {
             encode_i420_pack(device, encoder, pack_pipeline, resources);
-            if copy_packed_i420_to_readback {
-                let layout = i420_layout(resources.width, resources.height);
-                encoder.copy_buffer_to_buffer(
-                    resources.packed_i420.as_ref().expect("packed I420 buffer"),
-                    0,
-                    resources
-                        .i420_readback
-                        .as_ref()
-                        .expect("I420 readback buffer"),
-                    0,
-                    layout.gpu_readback_bytes as u64,
-                );
+            if copy_to_readback {
+                copy_packed_output(encoder, resources);
             }
-        } else if copy_packed_i420_to_readback {
+        } else if copy_to_readback {
             bail!("packed I420 readback requires an i420-planes converter")
         }
         Ok(())
@@ -152,6 +149,74 @@ fn create_conversion_pipeline(
     )
 }
 
+fn create_nv12_pack_pipeline(device: &wgpu::Device) -> wgpu::ComputePipeline {
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("headless-three packed NV12 shader"),
+        source: wgpu::ShaderSource::Wgsl(include_str!("../shader/media_nv12_packed.wgsl").into()),
+    });
+    let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("headless-three packed NV12 layout"),
+        entries: &[sampled_texture_entry(0), storage_buffer_entry(1)],
+    });
+    compute_pipeline(
+        device,
+        &module,
+        &layout,
+        "headless-three packed NV12 pipeline",
+    )
+}
+
+fn copy_packed_output(encoder: &mut wgpu::CommandEncoder, resources: &MediaFrameResources) {
+    let buffer = resources.packed_yuv.as_ref().expect("packed video buffer");
+    encoder.copy_buffer_to_buffer(
+        buffer,
+        0,
+        resources
+            .packed_readback
+            .as_ref()
+            .expect("packed video readback buffer"),
+        0,
+        buffer.size(),
+    );
+}
+
+fn encode_nv12_pack(
+    device: &wgpu::Device,
+    encoder: &mut wgpu::CommandEncoder,
+    pipeline: &wgpu::ComputePipeline,
+    resources: &MediaFrameResources,
+) {
+    let view = resources.rgba.create_view(&Default::default());
+    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("headless-three packed NV12 bind group"),
+        layout: &pipeline.get_bind_group_layout(0),
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: packed_buffer_binding(resources),
+            },
+        ],
+    });
+    encode_pack_pass(encoder, pipeline, &bind_group, resources);
+}
+
+fn storage_buffer_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::COMPUTE,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Storage { read_only: false },
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
+    }
+}
+
 fn create_i420_pack_pipeline(device: &wgpu::Device) -> wgpu::ComputePipeline {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("headless-three packed I420 shader"),
@@ -163,16 +228,7 @@ fn create_i420_pack_pipeline(device: &wgpu::Device) -> wgpu::ComputePipeline {
             sampled_texture_entry(0),
             sampled_texture_entry(1),
             sampled_texture_entry(2),
-            wgpu::BindGroupLayoutEntry {
-                binding: 3,
-                visibility: wgpu::ShaderStages::COMPUTE,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Storage { read_only: false },
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            },
+            storage_buffer_entry(3),
         ],
     });
     compute_pipeline(
@@ -283,25 +339,41 @@ fn encode_i420_pack(
             },
             wgpu::BindGroupEntry {
                 binding: 3,
-                resource: wgpu::BindingResource::Buffer(
-                    resources
-                        .packed_i420
-                        .as_ref()
-                        .expect("packed I420 buffer")
-                        .as_entire_buffer_binding(),
-                ),
+                resource: packed_buffer_binding(resources),
             },
         ],
     });
+    encode_pack_pass(encoder, pipeline, &bind_group, resources);
+}
+
+fn packed_buffer_binding(resources: &MediaFrameResources) -> wgpu::BindingResource<'_> {
+    wgpu::BindingResource::Buffer(
+        resources
+            .packed_yuv
+            .as_ref()
+            .expect("packed video buffer")
+            .as_entire_buffer_binding(),
+    )
+}
+
+fn encode_pack_pass(
+    encoder: &mut wgpu::CommandEncoder,
+    pipeline: &wgpu::ComputePipeline,
+    bind_group: &wgpu::BindGroup,
+    resources: &MediaFrameResources,
+) {
     let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-        label: Some("headless-three packed I420 pass"),
+        label: Some("headless-three packed video pass"),
         timestamp_writes: None,
     });
     pass.set_pipeline(pipeline);
-    pass.set_bind_group(0, &bind_group, &[]);
-    let word_count = i420_layout(resources.width, resources.height)
-        .gpu_readback_bytes
-        .div_ceil(4) as u32;
+    pass.set_bind_group(0, bind_group, &[]);
+    let word_count = resources
+        .packed_yuv
+        .as_ref()
+        .expect("packed video buffer")
+        .size() as u32
+        / 4;
     let group_count = word_count.div_ceil(64);
     let groups_x = group_count.min(65_535);
     pass.dispatch_workgroups(groups_x, group_count.div_ceil(groups_x), 1);

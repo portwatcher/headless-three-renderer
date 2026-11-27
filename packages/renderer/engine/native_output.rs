@@ -93,6 +93,15 @@ impl From<GpuOutputCapabilities> for NativeGpuOutputCapabilities {
                         .then_some("adapter lacks wgpu TEXTURE_FORMAT_16BIT_NORM storage support"),
                 ),
                 media_format_with_matrix(
+                    "nv12-packed",
+                    value.nv12_packed_supported,
+                    "packed-cpu",
+                    &["y8", "uv8-interleaved"],
+                    (!value.nv12_packed_supported)
+                        .then_some("adapter lacks compute storage buffers"),
+                    "bt601",
+                ),
+                media_format_with_matrix(
                     "i420-planes",
                     value.i420_planes_supported,
                     "separate-textures+packed-cpu-fallback",

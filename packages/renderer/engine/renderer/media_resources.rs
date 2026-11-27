@@ -14,19 +14,20 @@ pub(super) struct MediaFrameResources {
     pub(super) uv: Option<wgpu::Texture>,
     pub(super) u: Option<wgpu::Texture>,
     pub(super) v: Option<wgpu::Texture>,
-    pub(super) packed_i420: Option<wgpu::Buffer>,
-    pub(super) i420_readback: Option<wgpu::Buffer>,
+    pub(super) packed_yuv: Option<wgpu::Buffer>,
+    pub(super) packed_readback: Option<wgpu::Buffer>,
     pub(super) readback_in_flight: Arc<AtomicBool>,
     pub(super) width: u32,
     pub(super) height: u32,
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct I420Layout {
+pub struct PackedYuvLayout {
     pub byte_length: usize,
     pub gpu_readback_bytes: usize,
     pub strides: [u32; 3],
     pub offsets: [u32; 3],
+    pub plane_count: usize,
 }
 
 pub(super) fn validate_options(renderer: &GpuRenderer, options: GpuFramePoolOptions) -> Result<()> {
@@ -47,29 +48,45 @@ pub(super) fn validate_options(renderer: &GpuRenderer, options: GpuFramePoolOpti
     if options.format == MediaOutputFormat::Nv12 && !renderer.media_nv12_planes_supported {
         bail!("nv12-planes is unsupported: adapter lacks writable R8/RG8 storage textures")
     }
+    if options.format == MediaOutputFormat::Nv12Packed
+        && renderer
+            .device
+            .limits()
+            .max_storage_buffers_per_shader_stage
+            == 0
+    {
+        bail!("nv12-packed is unsupported: adapter lacks compute storage buffers")
+    }
     if options.format == MediaOutputFormat::P010 && !renderer.media_p010_planes_supported {
         bail!("p010-planes is unsupported: adapter lacks 16-bit normalized storage textures")
     }
     if options.format == MediaOutputFormat::I420 && !renderer.media_i420_planes_supported {
         bail!("i420-planes is unsupported: adapter lacks writable R8 storage textures")
     }
-    if options.format == MediaOutputFormat::I420 {
-        validate_i420_buffer_limits(renderer, options)?;
+    if matches!(
+        options.format,
+        MediaOutputFormat::I420 | MediaOutputFormat::Nv12Packed
+    ) {
+        validate_packed_buffer_limits(renderer, options)?;
     }
     Ok(())
 }
 
-fn validate_i420_buffer_limits(renderer: &GpuRenderer, options: GpuFramePoolOptions) -> Result<()> {
-    let bytes = i420_layout(options.width, options.height).gpu_readback_bytes as u64;
+fn validate_packed_buffer_limits(
+    renderer: &GpuRenderer,
+    options: GpuFramePoolOptions,
+) -> Result<()> {
+    let bytes =
+        packed_layout(options.format, options.width, options.height).gpu_readback_bytes as u64;
     if bytes > renderer.device.limits().max_buffer_size {
         bail!(
-            "packed I420 output requires {bytes} bytes, above device max_buffer_size {}",
+            "packed video output requires {bytes} bytes, above device max_buffer_size {}",
             renderer.device.limits().max_buffer_size
         )
     }
     if bytes > renderer.device.limits().max_storage_buffer_binding_size {
         bail!(
-            "packed I420 output requires {bytes} bytes, above max_storage_buffer_binding_size {}",
+            "packed video output requires {bytes} bytes, above max_storage_buffer_binding_size {}",
             renderer.device.limits().max_storage_buffer_binding_size
         )
     }
@@ -89,19 +106,22 @@ pub(super) fn create_resources(
         false,
     );
     let (y, uv, u, v) = create_yuv_planes(device, options);
-    let layout = (options.format == MediaOutputFormat::I420)
-        .then(|| i420_layout(options.width, options.height));
-    let packed_i420 = layout.map(|layout| {
+    let layout = matches!(
+        options.format,
+        MediaOutputFormat::I420 | MediaOutputFormat::Nv12Packed
+    )
+    .then(|| packed_layout(options.format, options.width, options.height));
+    let packed_yuv = layout.map(|layout| {
         device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("headless-three packed I420 GPU buffer"),
+            label: Some("headless-three packed YUV GPU buffer"),
             size: layout.gpu_readback_bytes as u64,
             usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
             mapped_at_creation: false,
         })
     });
-    let i420_readback = layout.map(|layout| {
+    let packed_readback = layout.map(|layout| {
         device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("headless-three packed I420 readback buffer"),
+            label: Some("headless-three packed YUV readback buffer"),
             size: layout.gpu_readback_bytes as u64,
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
@@ -113,8 +133,8 @@ pub(super) fn create_resources(
         uv,
         u,
         v,
-        packed_i420,
-        i420_readback,
+        packed_yuv,
+        packed_readback,
         readback_in_flight: Arc::new(AtomicBool::new(false)),
         width: options.width,
         height: options.height,
@@ -131,7 +151,7 @@ fn create_yuv_planes(
     Option<wgpu::Texture>,
 ) {
     match options.format {
-        MediaOutputFormat::Rgba8 => (None, None, None, None),
+        MediaOutputFormat::Rgba8 | MediaOutputFormat::Nv12Packed => (None, None, None, None),
         MediaOutputFormat::Nv12 => (
             plane(
                 device,
@@ -205,15 +225,25 @@ fn plane(
     Some(create_texture(device, width, height, format, label, true))
 }
 
-pub(super) fn i420_layout(width: u32, height: u32) -> I420Layout {
+pub(super) fn packed_layout(format: MediaOutputFormat, width: u32, height: u32) -> PackedYuvLayout {
     let y_length = width * height;
     let chroma_length = (width / 2) * (height / 2);
     let byte_length = (y_length + 2 * chroma_length) as usize;
-    I420Layout {
+    let (strides, offsets, plane_count) = if format == MediaOutputFormat::Nv12Packed {
+        ([width, width, 0], [0, y_length, 0], 2)
+    } else {
+        (
+            [width, width / 2, width / 2],
+            [0, y_length, y_length + chroma_length],
+            3,
+        )
+    };
+    PackedYuvLayout {
         byte_length,
         gpu_readback_bytes: align_to(byte_length as u32, 4) as usize,
-        strides: [width, width / 2, width / 2],
-        offsets: [0, y_length, y_length + chroma_length],
+        strides,
+        offsets,
+        plane_count,
     }
 }
 

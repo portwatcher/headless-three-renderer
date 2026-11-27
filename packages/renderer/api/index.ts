@@ -23,6 +23,7 @@ export { Renderer } from './index.part-008'
 export { GpuFrameLease, GpuFramePool, GpuMediaFrameLease } from './gpu-output'
 export type {
   CpuI420Frame,
+  CpuNv12Frame,
   DmaBufFrameLease,
   DmaBufOutputCapability,
   DmaBufPlane,
