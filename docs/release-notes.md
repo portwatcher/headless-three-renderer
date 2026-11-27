@@ -1,6 +1,6 @@
 # Release Notes
 
-## 0.5.0
+## 0.5.1
 
 - Added `nv12-packed` pools and `renderNv12()` for rawvideo encoders. A GPU
   pass produces tight BT.601 limited-range Y and interleaved UV. The CPU
@@ -9,6 +9,8 @@
   attributes can be reused across animated frames.
 - Fixed an asynchronous mesh-cache race when a synchronous render used the
   same geometry before the queued render installed its buffers.
+- Linux native packages target glibc 2.35 so they load on Debian Bookworm
+  and Ubuntu 22.04.
 
 ## 0.4.5
 
