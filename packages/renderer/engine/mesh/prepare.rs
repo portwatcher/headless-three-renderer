@@ -72,7 +72,8 @@ pub fn texture_anisotropy(value: Option<f64>, field: &str) -> Result<u16> {
 
 pub(super) fn prepare_mesh((mesh_index, mesh): (usize, &SceneMesh)) -> Result<PreparedMesh> {
     let topology = Topology::from_str_opt(mesh.topology.as_deref());
-    let cached_native_mesh = mesh.positions.is_empty() && mesh.native_mesh_key.is_some();
+    let streams = mesh.geometry_streams()?;
+    let cached_native_mesh = streams.positions.is_empty() && mesh.native_mesh_key.is_some();
 
     let min_positions = match topology {
         Topology::Triangles => 9, // at least 3 xyz
@@ -85,7 +86,7 @@ pub(super) fn prepare_mesh((mesh_index, mesh): (usize, &SceneMesh)) -> Result<Pr
                 "scene.meshes[{mesh_index}].nativeVertexCount must be positive when using nativeMeshKey without positions"
             );
         }
-    } else if mesh.positions.len() < min_positions || mesh.positions.len() % 3 != 0 {
+    } else if streams.positions.len() < min_positions || streams.positions.len() % 3 != 0 {
         bail!(
             "scene.meshes[{mesh_index}].positions must contain at least {} xyz vertices",
             min_positions / 3
@@ -95,7 +96,7 @@ pub(super) fn prepare_mesh((mesh_index, mesh): (usize, &SceneMesh)) -> Result<Pr
     let vertex_count = if cached_native_mesh {
         mesh.native_vertex_count.unwrap() as usize
     } else {
-        mesh.positions.len() / 3
+        streams.positions.len() / 3
     };
     let material_color = parse_color(
         mesh.color.as_deref(),
@@ -106,18 +107,13 @@ pub(super) fn prepare_mesh((mesh_index, mesh): (usize, &SceneMesh)) -> Result<Pr
     let color_mode = if cached_native_mesh {
         ColorMode::new(None, vertex_count, material_color, mesh_index)?
     } else {
-        ColorMode::new(
-            mesh.colors.as_deref(),
-            vertex_count,
-            material_color,
-            mesh_index,
-        )?
+        ColorMode::new(streams.colors, vertex_count, material_color, mesh_index)?
     };
 
     let uvs = if cached_native_mesh {
         None
     } else {
-        mesh.uvs.as_deref()
+        streams.uvs
     };
     let has_uvs = uvs.map_or(false, |u| u.len() == vertex_count * 2);
     if let Some(u) = uvs {
@@ -133,7 +129,7 @@ pub(super) fn prepare_mesh((mesh_index, mesh): (usize, &SceneMesh)) -> Result<Pr
     let uvs2 = if cached_native_mesh {
         None
     } else {
-        mesh.uvs2.as_deref()
+        streams.uvs2
     };
     let has_uvs2 = uvs2.map_or(false, |u| u.len() == vertex_count * 2);
     if let Some(u) = uvs2 {
@@ -149,7 +145,7 @@ pub(super) fn prepare_mesh((mesh_index, mesh): (usize, &SceneMesh)) -> Result<Pr
     let normals = if cached_native_mesh {
         None
     } else {
-        mesh.normals.as_deref()
+        streams.normals
     };
     let has_normals = normals.map_or(false, |n| n.len() == vertex_count * 3);
     if let Some(n) = normals {
@@ -172,9 +168,9 @@ pub(super) fn prepare_mesh((mesh_index, mesh): (usize, &SceneMesh)) -> Result<Pr
             let uv_base = vertex_index * 2;
             vertices.push(Vertex {
                 position: [
-                    finite_f32(mesh.positions[base], "mesh position")?,
-                    finite_f32(mesh.positions[base + 1], "mesh position")?,
-                    finite_f32(mesh.positions[base + 2], "mesh position")?,
+                    finite_f32(streams.positions[base], "mesh position")?,
+                    finite_f32(streams.positions[base + 1], "mesh position")?,
+                    finite_f32(streams.positions[base + 2], "mesh position")?,
                 ],
                 normal: if has_normals {
                     let n = normals.unwrap();
@@ -216,7 +212,7 @@ pub(super) fn prepare_mesh((mesh_index, mesh): (usize, &SceneMesh)) -> Result<Pr
         }
     }
 
-    let mut indices = match &mesh.indices {
+    let mut indices = match streams.indices {
         Some(indices) => {
             let stride = match topology {
                 Topology::Triangles => 3,
@@ -234,7 +230,7 @@ pub(super) fn prepare_mesh((mesh_index, mesh): (usize, &SceneMesh)) -> Result<Pr
                     bail!("scene.meshes[{mesh_index}].indices contains out-of-range index {index}");
                 }
             }
-            Some(indices.clone())
+            Some(indices.to_vec())
         }
         None if cached_native_mesh => None,
         None => {

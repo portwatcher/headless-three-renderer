@@ -1,5 +1,6 @@
 mod camera;
 mod mesh;
+mod mesh_streams;
 mod mtoon;
 mod scene;
 

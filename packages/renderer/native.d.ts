@@ -202,6 +202,19 @@ export interface NativeGpuTextureCapability {
   reason?: string
 }
 
+/**
+ * Private transport for the renderer's owned geometry snapshots. Vertex
+ * data stays f64 across N-API to preserve the existing validation and math.
+ */
+export interface NativeMeshGeometryStreams {
+  positions: Buffer
+  indices?: Buffer
+  normals?: Buffer
+  colors?: Buffer
+  uvs?: Buffer
+  uvs2?: Buffer
+}
+
 export declare function renderNative(scene: RenderScene, camera: Camera): Buffer
 
 export interface RenderScene {
@@ -391,6 +404,7 @@ export interface SceneMesh {
   nativeIndexCount?: number
   /** Flat xyz positions: `[x0, y0, z0, x1, y1, z1, ...]`. */
   positions: Array<number>
+  geometryStreams?: NativeMeshGeometryStreams
   /** Optional uint32 triangle-list indices. */
   indices?: Array<number>
   /** Optional per-vertex normals: `[nx0, ny0, nz0, ...]`. */

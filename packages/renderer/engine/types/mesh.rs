@@ -1,3 +1,4 @@
+use super::mesh_streams::NativeMeshGeometryStreams;
 use napi::bindgen_prelude::Buffer;
 use napi_derive::napi;
 
@@ -12,6 +13,7 @@ pub struct SceneMesh {
     pub native_index_count: Option<u32>,
     /// Flat xyz positions: `[x0, y0, z0, x1, y1, z1, ...]`.
     pub positions: Vec<f64>,
+    pub geometry_streams: Option<NativeMeshGeometryStreams>,
     /// Optional uint32 triangle-list indices.
     pub indices: Option<Vec<u32>>,
     /// Optional per-vertex normals: `[nx0, ny0, nz0, ...]`.

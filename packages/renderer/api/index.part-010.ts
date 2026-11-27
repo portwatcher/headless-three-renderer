@@ -38,6 +38,7 @@ import { extractClippingPlanes } from './clipping'
 import { validateObjectChildrenTree } from './objects'
 import { clamp01, matrixElements } from './math'
 import { toNativeInput } from './index.part-011'
+import { packVideoMeshStreams } from './video-mesh-streams'
 import { InternalRenderOptions, renderArrayCameraAuxiliaryTargetAttachments, renderCubeCamera, renderRegularCameraAuxiliaryTargetAttachments, renderTargetDepthBuffer, renderTargetHasExplicitSize, resolveCubeTargetSize } from './index.part-012'
 import { cubeMipmapScissor, cubeMipmapScissorLabel, cubeMipmapSize, cubeMipmapViewport, cubeMipmapViewportLabel, isCubeRenderTarget, renderArrayCamera, resolveActiveMipmapLevel, writeCubeRenderTargetFace } from './index.part-013'
 import { cloneColor4 } from './index.part-014'
@@ -499,6 +500,7 @@ export function renderer_createGpuFramePool_57(this: any, options: GpuFramePoolO
     },
     async (reservation, scene, camera, renderOptions, target) => {
       const input = toNativeInput(scene, camera, renderOptions, this.sceneExtractionCache)
+      packVideoMeshStreams(input.nativeScene)
       const frame = await pool.renderI420Native(reservation, input.nativeScene, input.nativeCamera, target)
       commitNativeMeshPayloadCache(input.pendingMeshPayloads)
       return frame

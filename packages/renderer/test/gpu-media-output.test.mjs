@@ -342,6 +342,42 @@ test('synchronous rendering can use a mesh whose first I420 frame is still queue
   }
 })
 
+test('I420 transports updated morph vertices with the original indexed texture coordinates', async (t) => {
+  const renderer = new Renderer()
+  const capability = renderer.getGpuOutputCapabilities().mediaFormats.find(({ format }) => format === 'i420-planes')
+  if (!capability?.supported) return t.skip(capability?.reason ?? 'i420-planes unsupported')
+  const width = 24
+  const height = 24
+  const pool = renderer.createGpuFramePool({ width, height, capacity: 1, format: 'i420-planes' })
+  const view = camera()
+  view.position.z = 5
+  const scene = new THREE.Scene()
+  const geometry = new THREE.PlaneGeometry(2, 2)
+  geometry.morphTargetsRelative = true
+  geometry.morphAttributes.position = [
+    new THREE.Float32BufferAttribute(Array.from({ length: 4 }, () => [1.25, 0, 0]).flat(), 3),
+  ]
+  const map = patternScene().background
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ map }))
+  scene.add(mesh)
+  const previousFrames = []
+  try {
+    const options = { width, height, format: 'rgba', toneMapping: THREE.NoToneMapping }
+    for (const influence of [0, 1, 0.5]) {
+      mesh.morphTargetInfluences[0] = influence
+      const frame = await pool.renderI420(scene, view, options)
+      assert.ok(frame)
+      const rgba = renderer.render(scene, view, options)
+      assertNear(frame.data, convertI420Reference(rgba, width, height))
+      previousFrames.push(frame.data)
+    }
+    assert.notDeepEqual(previousFrames[0], previousFrames[1])
+  } finally {
+    pool.close()
+    renderer.dispose()
+  }
+})
+
 test('I420 caller buffers can be reused without renderer allocations', async (t) => {
   const renderer = new Renderer()
   const capability = renderer.getGpuOutputCapabilities().mediaFormats.find(({ format }) => format === 'i420-planes')
