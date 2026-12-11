@@ -50,7 +50,7 @@ impl MediaFrame {
         &mut self,
         readback_in_flight: Arc<std::sync::atomic::AtomicBool>,
     ) -> Result<PlaneReadbackJob> {
-        let device = self.renderer.device.clone();
+        let device = self.context.device.clone();
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("headless-three media plane readback encoder"),
         });
@@ -96,7 +96,7 @@ impl MediaFrame {
                 format: self.plane_format(index)?,
             });
         }
-        let submission = self.renderer.queue.submit([encoder.finish()]);
+        let submission = self.context.queue.submit([encoder.finish()]);
         self.readback_state = true;
         Ok(PlaneReadbackJob {
             device,

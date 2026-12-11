@@ -44,14 +44,42 @@ struct PoolState {
     worker: Arc<MediaWorker>,
 }
 
+/// What a frame pool needs from a device: the scene renderer provides one, and so
+/// does a WebGPU device (`crate::webgpu`), whose canvas frames are captured.
+pub(crate) struct MediaContext {
+    pub(crate) device: wgpu::Device,
+    pub(crate) queue: wgpu::Queue,
+    pub(crate) backend: wgpu::Backend,
+    pub(crate) worker: Arc<MediaWorker>,
+    pub(crate) nv12_planes_supported: bool,
+    pub(crate) p010_planes_supported: bool,
+    pub(crate) i420_planes_supported: bool,
+}
+
+impl GpuRenderer {
+    pub(crate) fn media_context(&self) -> Arc<MediaContext> {
+        Arc::new(MediaContext {
+            device: self.device.clone(),
+            queue: self.queue.clone(),
+            backend: self.backend,
+            worker: Arc::clone(&self.media_worker),
+            nv12_planes_supported: self.media_nv12_planes_supported,
+            p010_planes_supported: self.media_p010_planes_supported,
+            i420_planes_supported: self.media_i420_planes_supported,
+        })
+    }
+}
+
 pub struct GpuFramePool {
-    renderer: Arc<GpuRenderer>,
+    context: Arc<MediaContext>,
+    /// `None` for pools that capture textures instead of rendering scenes.
+    renderer: Option<Arc<GpuRenderer>>,
     state: Arc<PoolState>,
     converter: MediaConverter,
 }
 
 pub struct MediaFrame {
-    pub(super) renderer: Arc<GpuRenderer>,
+    pub(super) context: Arc<MediaContext>,
     state: Arc<PoolState>,
     slot: Option<usize>,
     pub(super) resources: MediaFrameResources,
@@ -79,12 +107,25 @@ pub struct PlaneReadback {
 
 impl GpuFramePool {
     pub fn new(renderer: Arc<GpuRenderer>, options: GpuFramePoolOptions) -> Result<Arc<Self>> {
-        validate_options(&renderer, options)?;
-        let converter = MediaConverter::new(&renderer.device, options.format)?;
+        Self::create(renderer.media_context(), Some(renderer), options)
+    }
+
+    /// A pool on another device's media context that captures textures.
+    pub(crate) fn for_context(context: Arc<MediaContext>, options: GpuFramePoolOptions) -> Result<Arc<Self>> {
+        Self::create(context, None, options)
+    }
+
+    fn create(
+        context: Arc<MediaContext>,
+        renderer: Option<Arc<GpuRenderer>>,
+        options: GpuFramePoolOptions,
+    ) -> Result<Arc<Self>> {
+        validate_options(&context, options)?;
+        let converter = MediaConverter::new(&context.device, options.format)?;
         let mut slots = Vec::with_capacity(options.capacity as usize);
         for _ in 0..options.capacity {
             slots.push(PoolSlot {
-                resources: create_resources(&renderer.device, options),
+                resources: create_resources(&context.device, options),
                 leased: false,
                 uses: 0,
                 retired: false,
@@ -96,8 +137,9 @@ impl GpuFramePool {
             allocations: options.capacity as u64,
             ..Default::default()
         };
-        let worker = Arc::clone(&renderer.media_worker);
+        let worker = Arc::clone(&context.worker);
         Ok(Arc::new(Self {
+            context,
             renderer,
             state: Arc::new(PoolState {
                 options,
@@ -117,9 +159,74 @@ impl GpuFramePool {
 
     pub fn render_reserved(
         &self,
-        mut reservation: FrameReservation,
+        reservation: FrameReservation,
         scene: &RenderScene,
         camera: &Camera,
+    ) -> Result<MediaFrame> {
+        let renderer = self.scene_renderer()?;
+        let mut camera = camera.clone();
+        camera.width = Some(self.state.options.width);
+        camera.height = Some(self.state.options.height);
+        self.frame_into(reservation, |resources| {
+            let mut encode_conversion = |encoder: &mut wgpu::CommandEncoder| {
+                self.converter
+                    .encode(&self.context.device, encoder, resources, false)
+            };
+            renderer.render_gpu_frame_into(scene, &camera, &resources.rgba, &mut encode_conversion)
+        })
+    }
+
+    /// Copies `source` (an RGBA8 texture of the pool's size on the pool's device) into
+    /// a reserved slot and converts it, in one submission and without CPU readback.
+    pub fn capture_reserved(&self, reservation: FrameReservation, source: &wgpu::Texture) -> Result<MediaFrame> {
+        self.frame_into(reservation, |resources| self.submit_capture(resources, source, false))
+    }
+
+    fn scene_renderer(&self) -> Result<&Arc<GpuRenderer>> {
+        self.renderer
+            .as_ref()
+            .ok_or_else(|| anyhow!("this frame pool captures WebGPU frames; it does not render scenes"))
+    }
+
+    fn submit_capture(
+        &self,
+        resources: &MediaFrameResources,
+        source: &wgpu::Texture,
+        packed: bool,
+    ) -> Result<wgpu::SubmissionIndex> {
+        let size = source.size();
+        if size.width != resources.width || size.height != resources.height {
+            bail!(
+                "captured frame is {}x{}, the pool is {}x{}",
+                size.width,
+                size.height,
+                resources.width,
+                resources.height
+            )
+        }
+        if source.format().remove_srgb_suffix() != wgpu::TextureFormat::Rgba8Unorm {
+            bail!("captured frames must be rgba8unorm or rgba8unorm-srgb, not {:?}", source.format())
+        }
+        let mut encoder = self
+            .context
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("headless-three media capture"),
+            });
+        encoder.copy_texture_to_texture(
+            source.as_image_copy(),
+            resources.rgba.as_image_copy(),
+            size,
+        );
+        self.converter
+            .encode(&self.context.device, &mut encoder, resources, packed)?;
+        Ok(self.context.queue.submit([encoder.finish()]))
+    }
+
+    fn frame_into(
+        &self,
+        mut reservation: FrameReservation,
+        submit: impl FnOnce(&MediaFrameResources) -> Result<wgpu::SubmissionIndex>,
     ) -> Result<MediaFrame> {
         if self.state.options.format == MediaOutputFormat::Nv12Packed {
             bail!("nv12-packed pools return CPU buffers through renderNv12()")
@@ -129,33 +236,18 @@ impl GpuFramePool {
         }
         let slot_index = reservation.slot.take().expect("live frame reservation");
         let resources = reservation.resources.clone();
-        let mut camera = camera.clone();
-        camera.width = Some(self.state.options.width);
-        camera.height = Some(self.state.options.height);
-        let result = (|| {
-            let mut encode_conversion = |encoder: &mut wgpu::CommandEncoder| {
-                self.converter
-                    .encode(&self.renderer.device, encoder, &resources, false)
-            };
-            let submission = self.renderer.render_gpu_frame_into(
-                scene,
-                &camera,
-                &resources.rgba,
-                &mut encode_conversion,
-            )?;
-            self.wait_for_media_completion(submission)
-        })();
+        let result = submit(&resources).and_then(|submission| self.wait_for_media_completion(submission));
         if let Err(error) = result {
             self.state.release(slot_index, false);
             return Err(error);
         }
         self.state.completed();
         Ok(MediaFrame {
-            renderer: Arc::clone(&self.renderer),
+            context: Arc::clone(&self.context),
             state: Arc::clone(&self.state),
             slot: Some(slot_index),
             resources,
-            backend: self.renderer.backend,
+            backend: self.context.backend,
             format: self.state.options.format,
             sequence: reservation.sequence,
             external_use_pending: false,
@@ -238,10 +330,40 @@ impl GpuFramePool {
 
     pub fn render_packed_reserved(
         &self,
-        mut reservation: FrameReservation,
+        reservation: FrameReservation,
         scene: &RenderScene,
         camera: &Camera,
         output: &mut [u8],
+    ) -> Result<PackedYuvLayout> {
+        let renderer = self.scene_renderer()?;
+        let mut camera = camera.clone();
+        camera.width = Some(self.state.options.width);
+        camera.height = Some(self.state.options.height);
+        self.packed_into(reservation, output, |resources| {
+            let mut encode_conversion = |encoder: &mut wgpu::CommandEncoder| {
+                self.converter
+                    .encode(&self.context.device, encoder, resources, true)
+            };
+            renderer.render_gpu_frame_into(scene, &camera, &resources.rgba, &mut encode_conversion)
+        })
+    }
+
+    /// Packed I420/NV12 of a captured texture: one GPU copy, conversion and packing,
+    /// then a readback of only the packed bytes.
+    pub fn capture_packed_reserved(
+        &self,
+        reservation: FrameReservation,
+        source: &wgpu::Texture,
+        output: &mut [u8],
+    ) -> Result<PackedYuvLayout> {
+        self.packed_into(reservation, output, |resources| self.submit_capture(resources, source, true))
+    }
+
+    fn packed_into(
+        &self,
+        mut reservation: FrameReservation,
+        output: &mut [u8],
+        submit: impl FnOnce(&MediaFrameResources) -> Result<wgpu::SubmissionIndex>,
     ) -> Result<PackedYuvLayout> {
         if !Arc::ptr_eq(&reservation.state, &self.state) {
             bail!("GPU frame reservation belongs to another pool")
@@ -256,21 +378,9 @@ impl GpuFramePool {
         }
         let slot_index = reservation.slot.take().expect("live frame reservation");
         let resources = reservation.resources.clone();
-        let mut camera = camera.clone();
-        camera.width = Some(self.state.options.width);
-        camera.height = Some(self.state.options.height);
 
         let result = (|| {
-            let mut encode_conversion = |encoder: &mut wgpu::CommandEncoder| {
-                self.converter
-                    .encode(&self.renderer.device, encoder, &resources, true)
-            };
-            let submission = self.renderer.render_gpu_frame_into(
-                scene,
-                &camera,
-                &resources.rgba,
-                &mut encode_conversion,
-            )?;
+            let submission = submit(&resources)?;
             let readback = resources
                 .packed_readback
                 .as_ref()
@@ -303,7 +413,7 @@ impl GpuFramePool {
     }
 
     fn wait_for_media_completion(&self, submission: wgpu::SubmissionIndex) -> Result<()> {
-        self.renderer
+        self.context
             .device
             .poll(wgpu::PollType::Wait {
                 submission_index: Some(submission),
