@@ -143,6 +143,27 @@ export class GPUCanvasContext {
   }
 }
 
+/** The part of CSSStyleDeclaration that page code sets on a canvas. */
+export class HeadlessStyle {
+  [property: string]: unknown
+
+  setProperty(name: string, value: string | null): void {
+    if (value === null || value === '') this.removeProperty(name)
+    else this[name] = String(value)
+  }
+
+  getPropertyValue(name: string): string {
+    const value = this[name]
+    return typeof value === 'string' ? value : ''
+  }
+
+  removeProperty(name: string): string {
+    const previous = this.getPropertyValue(name)
+    delete this[name]
+    return previous
+  }
+}
+
 export class HeadlessCanvas extends EventTarget {
   /** @internal */
   private widthValue: number
@@ -150,7 +171,7 @@ export class HeadlessCanvas extends EventTarget {
   private heightValue: number
   /** @internal */
   private context: GPUCanvasContext | null = null
-  style: Record<string, string> = {}
+  style: HeadlessStyle = new HeadlessStyle()
   readonly dataset: Record<string, string> = {}
 
   constructor(width = 300, height = 150) {
@@ -198,7 +219,13 @@ export class HeadlessCanvas extends EventTarget {
   getAttribute(): null {
     return null
   }
+  getRootNode(): this {
+    return this
+  }
   setPointerCapture(): void {}
+  hasPointerCapture(): boolean {
+    return false
+  }
   releasePointerCapture(): void {}
   focus(): void {}
 
