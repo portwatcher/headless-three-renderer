@@ -39,12 +39,6 @@ export class GPUObjectBase {
     this.label = label ?? ''
     if (track) finalizer.register(this, id, this)
   }
-
-  /** @internal Stop tracking and release now (explicit destroy of throw-away objects). */
-  releaseNow(): void {
-    finalizer.unregister(this)
-    released.push(this[ID])
-  }
 }
 
 export function idOf(value: unknown, what: string): number {
@@ -144,9 +138,4 @@ export function bytesOf(data: ArrayBufferView | ArrayBuffer | SharedArrayBuffer,
 
 function domException(message: string, name: string): Error {
   return new DOMException(message, name)
-}
-
-/** JSON for the native layer: GPU objects become ids, undefined members are dropped. */
-export function json(value: unknown): string {
-  return JSON.stringify(value)
 }
