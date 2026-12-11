@@ -8,6 +8,10 @@ export async function loadThree() {
   return { THREE, TSL }
 }
 
+export function advanceNodeFrame(renderer) {
+  renderer._nodes?.nodeFrame?.update()
+}
+
 export async function runScene(env, three, sceneName, { pixelRatio = 1, onError } = {}) {
   const scene = await import(`../scenes/${sceneName}.mjs`)
   const built = await scene.createScene(three)
@@ -26,6 +30,9 @@ export async function runScene(env, three, sceneName, { pixelRatio = 1, onError 
   const frames = []
   for (let index = 0; index < scene.frames; index++) {
     built.beforeFrame?.(index)
+    // three r180 starts a node frame (skinning bone matrices) only in its own
+    // requestAnimationFrame loop; outside it, start one before each new pose.
+    advanceNodeFrame(renderer)
     if (built.renderFrame) await built.renderFrame(renderer)
     else renderer.render(built.scene, built.camera)
     frames.push(await env.readFrame(canvas))
