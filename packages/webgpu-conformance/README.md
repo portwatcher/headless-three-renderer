@@ -2,7 +2,7 @@
 
 Private workspace package (never published). It runs three.js r180's own
 `WebGPURenderer` (`three/webgpu`, pinned to `three@0.180.0`), unchanged, in Node.js
-on [`@headless-three/renderer/webgpu`](../renderer/README.md#webgpu) and compares
+on [`@headless-three/renderer/webgpu`](../../docs/webgpu.md) and compares
 every frame with a reference rendered by the same code on
 [Dawn](https://dawn.googlesource.com/dawn) through the npm `webgpu` package.
 

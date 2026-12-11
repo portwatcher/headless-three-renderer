@@ -52,3 +52,25 @@ published native packages:
 - Use `pnpm -C packages/renderer run profile:animated -- --all-modes --json` to capture same-settings reusable-renderer baselines for static, transform-only, material-only, mixed transform/material, and stable InstancedBufferGeometry workloads.
 - For production workloads, benchmark representative scenes on each target OS, CPU architecture, GPU backend, and output size. Track render time, peak RSS, and whether textures are encoded buffers or already-decoded RGBA data.
 - Pixel-accurate budget snapshots are intentionally avoided because Metal, Vulkan, DX12, and software fallback backends can differ. Use invariant statistics for cross-platform scale tests and reserve golden images for a chosen reference platform.
+
+## WebGPU Path Cost
+
+The [WebGPU path](./webgpu.md) runs three.js' own `WebGPURenderer`, so none of the
+budgets above (mesh, light, shadow-layer, CPU-deformation) apply to it: skinning,
+morph targets and lighting run in three's WGSL on the GPU, and the scene is not
+re-extracted each frame. Measured for Npcify's server case (one VRM character with
+MToon materials, eight textures prepared at a 1024-pixel edge, 1280x720, 30 fps
+paced, packed NV12 out, Apple M3 Pro, Metal):
+
+| | Scene renderer, classic `MToonMaterial` | WebGPU path, `MToonNodeMaterial` |
+| --- | ---: | ---: |
+| CPU per frame, all threads | 24.3 ms (61 % of one core) | 3.2 ms (9.6 %) |
+| JavaScript thread per frame, median / p95 | 13.8 / 57.5 ms | 2.0 / 4.0 ms |
+| Frame latency, median / p95 | 28.7 / 92.7 ms | 4.0 / 8.1 ms |
+| First frame after load | 192 ms | 282 ms |
+| Peak memory footprint | 3.0 GB | 0.82 GB |
+
+At this size the scene renderer fits about one and a half such streams per CPU
+core; the WebGPU path about ten, with about 2 ms of GPU and readback time per frame.
+On hosts without a GPU (Mesa llvmpipe/lavapipe) the GPU work runs on the CPU as
+well; measure there before planning capacity.
