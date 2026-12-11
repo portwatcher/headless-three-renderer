@@ -20,6 +20,10 @@ export declare class NativeGpuFramePool {
   renderAsync(reservation: NativeGpuFrameReservation, scene: RenderScene, camera: Camera): Promise<NativeGpuMediaFrameLease>
   renderI420Async(reservation: NativeGpuFrameReservation, scene: RenderScene, camera: Camera, target?: Buffer | undefined | null): Promise<NativeCpuI420Frame>
   renderPackedAsync(reservation: NativeGpuFrameReservation, scene: RenderScene, camera: Camera, target?: Buffer | undefined | null): Promise<NativeCpuI420Frame>
+  /** WebGPU pools: copies a canvas texture into the reserved slot and converts it. */
+  captureAsync(reservation: NativeGpuFrameReservation, textureId: number): Promise<NativeGpuMediaFrameLease>
+  /** WebGPU pools: packed I420/NV12 of a canvas texture. */
+  capturePackedAsync(reservation: NativeGpuFrameReservation, textureId: number, target?: Buffer | undefined | null): Promise<NativeCpuI420Frame>
   stats(): NativeGpuFramePoolStats
   close(): void
 }
@@ -87,6 +91,28 @@ export interface DecodedImage {
 export declare function decodeImage(data: Buffer): DecodedImage
 
 export declare function encodePng(data: Buffer, width: number, height: number): Buffer
+
+export interface ExternalImageDestination {
+  texture: number
+  mipLevel: number
+  originX: number
+  originY: number
+  originZ: number
+  premultipliedAlpha: boolean
+  width: number
+  height: number
+}
+
+/** Source pixels of `copyExternalImageToTexture`: tightly packed RGBA8, top row first. */
+export interface ExternalImageSource {
+  data: Uint8Array
+  width: number
+  height: number
+  originX: number
+  originY: number
+  flipY: boolean
+  premultiplied: boolean
+}
 
 export interface MtoonParameters {
   shadeColor: Array<number>
@@ -1154,3 +1180,124 @@ export interface SceneMesh {
   /** Material id sort key used for opaque draw ordering. */
   materialSortKey?: number
 }
+
+/** Format capabilities for `GPUCanvasContext.configure()` and texture checks. */
+export declare function webgpuAdapterFormatFeatures(adapterId: number, format: string): Array<string>
+
+export declare function webgpuBufferDestroy(bufferId: number): void
+
+/** Resolves with 0 when mapped, 1 when the map failed or was aborted. */
+export declare function webgpuBufferMapAsync(bufferId: number, mode: number, offset: number, size: number): Promise<number>
+
+export declare function webgpuBufferReadMapped(bufferId: number, offset: number, size: number): Buffer
+
+export declare function webgpuBufferUnmap(bufferId: number): void
+
+export declare function webgpuBufferWriteMapped(bufferId: number, offset: number, data: Uint8Array): void
+
+export declare function webgpuCreateBindGroup(deviceId: number, descriptorJson: string): number
+
+export declare function webgpuCreateBindGroupLayout(deviceId: number, descriptorJson: string): number
+
+export declare function webgpuCreateBuffer(deviceId: number, descriptorJson: string): number
+
+export declare function webgpuCreateComputePipeline(deviceId: number, descriptorJson: string, capture: boolean): string
+
+/**
+ * Creates a frame pool on the device of a WebGPU canvas. Frames are captured from
+ * canvas textures with `captureAsync()` / `capturePackedAsync()`.
+ */
+export declare function webgpuCreateFramePool(deviceId: number, options: NativeGpuFramePoolOptions): NativeGpuFramePool
+
+/** An invalid command buffer: submitting it is a validation error. */
+export declare function webgpuCreateInvalidCommandBuffer(): number
+
+export declare function webgpuCreatePipelineLayout(deviceId: number, descriptorJson: string): number
+
+export declare function webgpuCreateQuerySet(deviceId: number, descriptorJson: string): number
+
+export declare function webgpuCreateRenderPipeline(deviceId: number, descriptorJson: string, capture: boolean): string
+
+export declare function webgpuCreateSampler(deviceId: number, descriptorJson: string): number
+
+export declare function webgpuCreateShaderModule(deviceId: number, labelText: string | undefined | null, code: string): number
+
+export declare function webgpuCreateTexture(deviceId: number, descriptorJson: string): number
+
+export declare function webgpuCreateView(textureId: number, descriptorJson: string): number
+
+export declare function webgpuDeviceDestroy(deviceId: number): void
+
+/** Non-blocking maintenance: frees finished resources and fires ready callbacks. */
+export declare function webgpuDevicePoll(deviceId: number): void
+
+/**
+ * Errors that the JavaScript layer detects (encoder state machine, …) go through the
+ * same scopes and `uncapturederror` path as wgpu's own.
+ */
+export declare function webgpuDeviceReportError(deviceId: number, kind: string, message: string): void
+
+/**
+ * Frame pacing for the headless canvas: records the latest submission as a frame
+ * boundary and waits while more than `max_frames_in_flight` frames are unfinished.
+ */
+export declare function webgpuDeviceThrottle(deviceId: number, maxFramesInFlight: number): void
+
+/** Blocks until all work submitted to the device so far has finished (frame pacing). */
+export declare function webgpuDeviceWaitIdle(deviceId: number): void
+
+/**
+ * Records the stream into a new command buffer and returns its id. Errors found
+ * while decoding are validation errors on the device; the command buffer is then
+ * invalid (its submit is a validation error), as WebGPU specifies.
+ */
+export declare function webgpuEncoderFinish(deviceId: number, labelText: string | undefined | null, words: Uint32Array, strings: Array<string>): number
+
+export declare function webgpuLiveObjectCount(): number
+
+/** `getBindGroupLayout(index)` of a render (`compute = false`) or compute pipeline. */
+export declare function webgpuPipelineBindGroupLayout(pipelineId: number, compute: boolean, index: number): number
+
+/** Returns the captured error as JSON, `null` for none; throws when the stack is empty. */
+export declare function webgpuPopErrorScope(deviceId: number): string | null
+
+export declare function webgpuPushErrorScope(deviceId: number, filter: string): void
+
+export declare function webgpuQuerySetDestroy(querySetId: number): void
+
+/**
+ * Lowers `copyExternalImageToTexture` to `writeTexture`: the CPU applies flipY,
+ * alpha premultiplication and the destination format's encoding.
+ */
+export declare function webgpuQueueCopyExternalImage(source: ExternalImageSource, destination: ExternalImageDestination): void
+
+export declare function webgpuQueueSubmit(deviceId: number, commandBufferIds: Array<number>): void
+
+export declare function webgpuQueueWorkDone(deviceId: number): Promise<number>
+
+export declare function webgpuQueueWriteBuffer(bufferId: number, offset: number, data: Uint8Array): void
+
+export declare function webgpuQueueWriteTexture(commandJson: string, data: Uint8Array): void
+
+/** Drops the registry references of objects that JavaScript no longer holds. */
+export declare function webgpuRelease(ids: Array<number>): void
+
+/** Returns `null` (no adapter) or `{ id, features, limits, info, isFallbackAdapter }`. */
+export declare function webgpuRequestAdapter(optionsJson: string): string | null
+
+/**
+ * Creates a device. `on_event` receives JSON for `uncapturederror` and `lost`.
+ * Returns `{ id, features, limits }` or throws `"OperationError: …"` / `"TypeError: …"`.
+ */
+export declare function webgpuRequestDevice(adapterId: number, descriptorJson: string, onEvent: (arg: string) => void): string
+
+/** `GPUShaderModule.getCompilationInfo()` messages as JSON. */
+export declare function webgpuShaderCompilationInfo(moduleId: number): string
+
+export declare function webgpuTextureDestroy(textureId: number): void
+
+/** Asynchronous readback: the wait runs off the JavaScript thread. */
+export declare function webgpuTextureReadRgba(textureId: number, forceOpaque: boolean): Promise<Buffer>
+
+/** Blocking readback for scripts and tests that prefer a synchronous API. */
+export declare function webgpuTextureReadRgbaSync(textureId: number, forceOpaque: boolean): Buffer

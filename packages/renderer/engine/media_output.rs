@@ -263,11 +263,38 @@ impl NativeGpuFrameReservation {
 #[napi]
 pub struct NativeGpuFramePool {
     pool: Arc<GpuFramePool>,
+    /// Set for WebGPU pools: captured textures must live on this device.
+    capture_device: Option<wgpu::Device>,
 }
 
 impl NativeGpuFramePool {
     pub fn new(pool: Arc<GpuFramePool>) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            capture_device: None,
+        }
+    }
+
+    pub fn new_capture(pool: Arc<GpuFramePool>, device: wgpu::Device) -> Self {
+        Self {
+            pool,
+            capture_device: Some(device),
+        }
+    }
+
+    fn capture_source(&self, texture_id: u32) -> napi::Result<wgpu::Texture> {
+        let Some(device) = &self.capture_device else {
+            return Err(napi::Error::from_reason(
+                "this frame pool renders scenes; create a WebGPU frame pool to capture textures",
+            ));
+        };
+        let (texture, texture_device) = crate::webgpu::capture_texture(texture_id)?;
+        if &texture_device != device {
+            return Err(napi::Error::from_reason(
+                "the captured texture belongs to another GPUDevice than the frame pool",
+            ));
+        }
+        Ok(texture)
     }
 }
 
@@ -339,6 +366,48 @@ impl NativeGpuFramePool {
     ) -> napi::Result<Object<'static>> {
         self.packed_async(env, reservation, target, move |pool, reservation, data| {
             pool.render_packed_reserved(reservation, &scene, &camera, data)
+        })
+    }
+
+    /// WebGPU pools: copies a canvas texture into the reserved slot and converts it.
+    #[napi(ts_return_type = "Promise<NativeGpuMediaFrameLease>")]
+    pub fn capture_async(
+        &self,
+        env: Env,
+        reservation: &mut NativeGpuFrameReservation,
+        texture_id: u32,
+    ) -> napi::Result<Object<'static>> {
+        let source = self.capture_source(texture_id)?;
+        let reservation = reservation.reservation.take().ok_or_else(|| {
+            napi::Error::from_reason("GPU frame reservation has already been consumed".to_owned())
+        })?;
+        let (deferred, promise) = env.create_deferred()?;
+        let pool = Arc::clone(&self.pool);
+        self.pool
+            .worker()
+            .schedule(move || {
+                let result = pool
+                    .capture_reserved(reservation, &source)
+                    .map_err(to_napi_error)
+                    .and_then(NativeGpuMediaFrameLease::new);
+                deferred.resolve(move |_env| result);
+            })
+            .map_err(to_napi_error)?;
+        Ok(Object::from_raw(env.raw(), promise.raw()))
+    }
+
+    /// WebGPU pools: packed I420/NV12 of a canvas texture.
+    #[napi(ts_return_type = "Promise<NativeCpuI420Frame>")]
+    pub fn capture_packed_async(
+        &self,
+        env: Env,
+        reservation: &mut NativeGpuFrameReservation,
+        texture_id: u32,
+        target: Option<Buffer>,
+    ) -> napi::Result<Object<'static>> {
+        let source = self.capture_source(texture_id)?;
+        self.packed_async(env, reservation, target, move |pool, reservation, data| {
+            pool.capture_packed_reserved(reservation, &source, data)
         })
     }
 

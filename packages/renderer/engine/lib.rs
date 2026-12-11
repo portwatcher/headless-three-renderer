@@ -9,6 +9,7 @@ mod settings;
 mod shader;
 mod types;
 mod util;
+mod webgpu;
 
 use std::sync::{Arc, OnceLock};
 
