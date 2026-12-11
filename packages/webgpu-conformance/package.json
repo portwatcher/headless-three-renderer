@@ -1,0 +1,20 @@
+{
+  "name": "@headless-three/webgpu-conformance",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Acceptance scenes for @headless-three/renderer/webgpu: three.js r180 WebGPURenderer, unchanged, in Node.js, compared with Dawn",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "test": "node --test --test-reporter=spec test/scenes.test.mjs",
+    "generate:references": "node scripts/generate-references.mjs",
+    "record:surface": "node scripts/record-surface.mjs",
+    "parity": "node scripts/parity-report.mjs"
+  },
+  "devDependencies": {
+    "@headless-three/renderer": "workspace:*",
+    "@pixiv/three-vrm": "3.4.4",
+    "three": "0.180.0",
+    "webgpu": "0.6.2"
+  }
+}
