@@ -72,5 +72,9 @@ paced, packed NV12 out, Apple M3 Pro, Metal):
 
 At this size the scene renderer fits about one and a half such streams per CPU
 core; the WebGPU path about ten, with about 2 ms of GPU and readback time per frame.
-On hosts without a GPU (Mesa llvmpipe/lavapipe) the GPU work runs on the CPU as
-well; measure there before planning capacity.
+On hosts without a GPU the GPU work runs on the CPU as well. In a Linux arm64
+container with Mesa llvmpipe (12 virtual CPUs on the same machine), the WebGPU
+path drew the Seed-san VRM at 1280x720 with NV12 out at 15 to 22 fps using about
+five cores, so one 30 fps character stream needs a GPU host. The scene renderer
+reached 1.5 fps there with encoded textures and ran out of the container's 3.8 GiB
+with prepared raw textures.
