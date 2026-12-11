@@ -169,8 +169,11 @@ full-screen post-process quad; a compute node with readback; a VRM with
 Dawn (npm `webgpu`). On Apple Metal the outputs of this implementation, Dawn and
 Chrome 158 WebGPU agree within 1 level against Dawn and within 2 levels against
 Chrome on every frame (the Chrome differences are its JPEG decoder on one texture).
-The surface three uses for these scenes, recorded on Dawn, is 48 methods, 13
-attributes, 233 descriptor fields, 5 texture formats and 5 vertex formats.
+On Linux with Mesa llvmpipe the same scenes stay within a mean difference of
+0.6 and a p99 of 7 levels of the Metal references, with isolated edge pixels
+rasterized differently. The surface three uses for these scenes, recorded on Dawn,
+is 48 methods, 13 attributes, 233 descriptor fields, 5 texture formats and 5
+vertex formats.
 
 ## Cost
 
@@ -189,7 +192,9 @@ Apple M3 Pro:
 
 The scene renderer skins and morphs on the CPU and re-extracts the scene every
 frame; three's `WebGPURenderer` does both on the GPU and updates only uniforms. The
-first frame of the WebGPU path includes compiling its pipelines.
+first frame of the WebGPU path includes compiling its pipelines. Without a GPU
+(Mesa llvmpipe) the WebGPU path drew a VRM at 1280x720 at 15 to 22 fps with about
+five cores busy; see [Scale budgets](./scale-budgets.md#webgpu-path-cost).
 
 ## Design
 
