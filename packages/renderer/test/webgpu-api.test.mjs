@@ -260,3 +260,15 @@ test('resolves device.lost on destroy()', async () => {
   const info = await other.lost
   assert.equal(info.reason, 'destroyed')
 })
+
+test('prepares textures loaded by the Node loaders for WebGPURenderer', async () => {
+  const { loadGltfFromFile } = require('../dist/index.js')
+  const gltf = await loadGltfFromFile(new URL('./fixtures/gltf-sample-assets/BoxTextured/glTF/BoxTextured.gltf', import.meta.url).href)
+  let texture
+  gltf.scene.traverse((object) => { texture ??= object.material?.map })
+  assert.ok(Buffer.isBuffer(texture.image), 'the loader keeps encoded bytes for the scene renderer')
+  assert.equal(webgpu.prepareTextureImages(gltf.scene), 1)
+  assert.ok(texture.image instanceof webgpu.ImageBitmap)
+  assert.ok(texture.image.width > 1 && texture.image.height > 1)
+  assert.equal(webgpu.prepareTextureImages(gltf.scene), 0, 'already decoded textures are left alone')
+})
