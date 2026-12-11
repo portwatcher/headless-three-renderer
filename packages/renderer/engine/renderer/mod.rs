@@ -37,6 +37,8 @@ pub use media_pool::{
     FrameReservation, GpuFramePool, GpuFramePoolOptions, GpuFramePoolStats, MediaFrame,
     MediaOutputFormat, OverflowPolicy, PlaneReadback,
 };
+pub(crate) use media_pool::MediaContext;
+pub(crate) use media_resources::PackedYuvLayout;
 pub(crate) use media_worker::MediaWorker;
 
 const MAX_SAMPLER_CACHE_ENTRIES: usize = 64;

@@ -337,6 +337,20 @@ impl NativeGpuFramePool {
         camera: Camera,
         target: Option<Buffer>,
     ) -> napi::Result<Object<'static>> {
+        self.packed_async(env, reservation, target, move |pool, reservation, data| {
+            pool.render_packed_reserved(reservation, &scene, &camera, data)
+        })
+    }
+
+    fn packed_async(
+        &self,
+        env: Env,
+        reservation: &mut NativeGpuFrameReservation,
+        target: Option<Buffer>,
+        job: impl FnOnce(&GpuFramePool, FrameReservation, &mut [u8]) -> anyhow::Result<crate::renderer::PackedYuvLayout>
+            + Send
+            + 'static,
+    ) -> napi::Result<Object<'static>> {
         let reservation = reservation.reservation.take().ok_or_else(|| {
             napi::Error::from_reason("GPU frame reservation has already been consumed".to_owned())
         })?;
@@ -361,8 +375,7 @@ impl NativeGpuFramePool {
         self.pool
             .worker()
             .schedule(move || {
-                let result = pool
-                    .render_packed_reserved(reservation, &scene, &camera, &mut data)
+                let result = job(&pool, reservation, &mut data)
                     .map(|layout| NativeCpuI420Frame {
                         width,
                         height,

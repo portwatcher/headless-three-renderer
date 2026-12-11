@@ -3,8 +3,7 @@ use std::sync::atomic::AtomicBool;
 
 use anyhow::{Result, bail};
 
-use super::GpuRenderer;
-use super::media_pool::{GpuFramePoolOptions, MediaOutputFormat};
+use super::media_pool::{GpuFramePoolOptions, MediaContext, MediaOutputFormat};
 use crate::util::align_to;
 
 #[derive(Clone)]
@@ -30,7 +29,7 @@ pub struct PackedYuvLayout {
     pub plane_count: usize,
 }
 
-pub(super) fn validate_options(renderer: &GpuRenderer, options: GpuFramePoolOptions) -> Result<()> {
+pub(super) fn validate_options(renderer: &MediaContext, options: GpuFramePoolOptions) -> Result<()> {
     if options.width == 0 || options.height == 0 {
         bail!("pool width and height must be positive")
     }
@@ -45,7 +44,7 @@ pub(super) fn validate_options(renderer: &GpuRenderer, options: GpuFramePoolOpti
     {
         bail!("{} requires even width and height", options.format.name())
     }
-    if options.format == MediaOutputFormat::Nv12 && !renderer.media_nv12_planes_supported {
+    if options.format == MediaOutputFormat::Nv12 && !renderer.nv12_planes_supported {
         bail!("nv12-planes is unsupported: adapter lacks writable R8/RG8 storage textures")
     }
     if options.format == MediaOutputFormat::Nv12Packed
@@ -57,10 +56,10 @@ pub(super) fn validate_options(renderer: &GpuRenderer, options: GpuFramePoolOpti
     {
         bail!("nv12-packed is unsupported: adapter lacks compute storage buffers")
     }
-    if options.format == MediaOutputFormat::P010 && !renderer.media_p010_planes_supported {
+    if options.format == MediaOutputFormat::P010 && !renderer.p010_planes_supported {
         bail!("p010-planes is unsupported: adapter lacks 16-bit normalized storage textures")
     }
-    if options.format == MediaOutputFormat::I420 && !renderer.media_i420_planes_supported {
+    if options.format == MediaOutputFormat::I420 && !renderer.i420_planes_supported {
         bail!("i420-planes is unsupported: adapter lacks writable R8 storage textures")
     }
     if matches!(
@@ -73,7 +72,7 @@ pub(super) fn validate_options(renderer: &GpuRenderer, options: GpuFramePoolOpti
 }
 
 fn validate_packed_buffer_limits(
-    renderer: &GpuRenderer,
+    renderer: &MediaContext,
     options: GpuFramePoolOptions,
 ) -> Result<()> {
     let bytes =
