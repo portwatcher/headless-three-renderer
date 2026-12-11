@@ -146,6 +146,16 @@ jobs:
         working-directory: packages/renderer
         run: pnpm run test:smoke
 
+      - name: WebGPU API tests
+        working-directory: packages/renderer
+        run: pnpm run test:webgpu
+
+      - name: WebGPU conformance scenes
+        # three.js r180 WebGPURenderer, unchanged, compared with Dawn references.
+        # Hosted Intel macOS and Windows runners have no usable GPU for it.
+        if: matrix.settings.target != 'x86_64-apple-darwin' && matrix.settings.target != 'x86_64-pc-windows-msvc'
+        run: pnpm --filter @headless-three/webgpu-conformance test
+
       - name: MToon material parity tests
         working-directory: packages/renderer
         run: pnpm run test:mtoon
