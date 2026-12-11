@@ -30,6 +30,14 @@ if (frame) {
 }
 ```
 
+## WebGPU canvas frames
+
+The [WebGPU path](./webgpu.md) has its own pools: `canvas.createFramePool(options)`
+(or `createFramePool(device, options)`) on the device of a WebGPU canvas. Their
+`capture(canvas)`, `captureI420(canvas, target)` and `captureNv12(canvas, target)`
+copy the canvas frame into the reserved slot and convert it in the same submission,
+with the formats, colour conventions, lease rules and target rules described here.
+
 ## Formats and capability negotiation
 
 Always inspect `renderer.getGpuOutputCapabilities().mediaFormats`.

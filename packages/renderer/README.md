@@ -136,6 +136,28 @@ It also exports Node loader helpers:
 - `installLocalFileFetch()`: a small `file://` fetch bridge for Three.js `FileLoader` when loading local external glTF buffers.
 - `resolveLocalAssetPath(url, rootDir)`: shared path resolution for local loader helpers.
 
+## WebGPU: three.js `WebGPURenderer` in Node.js
+
+`@headless-three/renderer/webgpu` gives Node.js the WebGPU JavaScript API (`navigator.gpu`) on the same native `wgpu`, so that three.js' own `WebGPURenderer` runs unchanged: node materials, TSL, compute, render targets and post-processing, with the pictures of browser WebGPU. It is an additional path; the scene renderer above is unchanged.
+
+```js
+import { HeadlessCanvas, installWebGPUGlobals } from '@headless-three/renderer/webgpu'
+
+installWebGPUGlobals() // navigator.gpu and the page globals three reads, only where absent
+const THREE = await import('three/webgpu')
+
+const canvas = new HeadlessCanvas(1280, 720)
+const renderer = new THREE.WebGPURenderer({ canvas })
+await renderer.init()
+renderer.render(scene, camera)
+
+const png = await canvas.toPNG()
+const pool = canvas.createFramePool({ format: 'nv12-packed', capacity: 1 })
+const nv12 = await pool.captureNv12(canvas) // GPU conversion, packed NV12 readback only
+```
+
+See the [WebGPU path guide](https://github.com/portwatcher/headless-three-renderer/blob/main/docs/webgpu.md) for the API, image sources, frame pools, three.js r180 notes, parity with Dawn and Chrome, and cost.
+
 ## Supported Three.js Surface
 
 See the versioned [compatibility matrix](https://github.com/portwatcher/headless-three-renderer/blob/main/docs/compatibility.md) for the public support contract, known gaps, and platform package status. Scale-test budgets and platform notes are documented in [docs/scale-budgets.md](https://github.com/portwatcher/headless-three-renderer/blob/main/docs/scale-budgets.md).
@@ -157,7 +179,7 @@ The current release supports:
 - WebGLRenderer/CommonRenderer compatibility state for many high-level renderer properties and no-op lifecycle methods that existing Three.js integrations probe.
 - Custom WGSL fragment bodies through `material.userData.headlessThreeRenderer.fragmentWgsl`.
 
-ShaderMaterial, RawShaderMaterial, NodeMaterial, browser WebGL context access, real WebXR session binding, compressed texture decoding, live video texture readback, WebGPU compute, and direct low-level WebGL buffer or texture binding are outside the scene-oriented API unless the compatibility matrix documents a covered adapter path.
+ShaderMaterial, RawShaderMaterial, NodeMaterial, browser WebGL context access, real WebXR session binding, compressed texture decoding, live video texture readback, WebGPU compute, and direct low-level WebGL buffer or texture binding are outside the scene-oriented API unless the compatibility matrix documents a covered adapter path. NodeMaterial, TSL and WebGPU compute are available through the WebGPU path (`@headless-three/renderer/webgpu`).
 
 Invalid option containers, malformed Three.js-like objects, unsupported constants, incompatible texture formats, and unsupported renderer escape hatches fail with explicit errors instead of falling through to a browser-only path.
 
@@ -179,6 +201,7 @@ Install the main package, not the platform package directly.
 - [Node loader setup](https://github.com/portwatcher/headless-three-renderer/blob/main/docs/node-loader-setup.md)
 - [Scale budgets](https://github.com/portwatcher/headless-three-renderer/blob/main/docs/scale-budgets.md)
 - [GPU-native output](https://github.com/portwatcher/headless-three-renderer/blob/main/docs/gpu-native-output.md)
+- [WebGPU path](https://github.com/portwatcher/headless-three-renderer/blob/main/docs/webgpu.md)
 - [Release notes](https://github.com/portwatcher/headless-three-renderer/blob/main/docs/release-notes.md)
 - [glTF example](https://github.com/portwatcher/headless-three-renderer/blob/main/examples/render-gltf.mjs)
 - [VRM/VRMA example](https://github.com/portwatcher/headless-three-renderer/blob/main/examples/render-vrm.mjs)
