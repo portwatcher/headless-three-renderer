@@ -4,7 +4,7 @@
 export { GPU, GPUAdapter } from './adapter'
 export type { GPURequestAdapterOptions } from './adapter'
 export { GPUAdapterInfo, GPUDevice, GPUQueue, GPUSupportedFeatures, GPUSupportedLimits } from './device'
-export { GPUCanvasContext, HeadlessCanvas } from './canvas'
+export { GPUCanvasContext, HeadlessCanvas, HeadlessStyle } from './canvas'
 export type { GPUCanvasConfiguration, HeadlessFrame } from './canvas'
 export { GPUCommandBuffer, GPUCommandEncoder } from './encoder'
 export {
