@@ -190,6 +190,7 @@ export interface TextureDescriptorInfo {
   dimension: '1d' | '2d' | '3d'
   format: string
   usage: number
+  textureBindingViewDimension?: string
   label?: string
 }
 
@@ -204,6 +205,8 @@ export class GPUTexture extends GPUObjectBase {
   readonly dimension: '1d' | '2d' | '3d'
   readonly format: string
   readonly usage: number
+  /** The view dimension given at creation (a compatibility-mode field; three r187 reads it). */
+  readonly textureBindingViewDimension: string | undefined
   /** @internal */
   readonly device: DeviceRef
   /** @internal */
@@ -221,9 +224,17 @@ export class GPUTexture extends GPUObjectBase {
     this.dimension = info.dimension
     this.format = info.format
     this.usage = info.usage
+    this.textureBindingViewDimension = info.textureBindingViewDimension
   }
 
   createView(descriptor: Record<string, unknown> = {}): GPUTextureView {
+    // Component swizzles need the texture-component-swizzle feature, which this device does not
+    // offer; the identity swizzle 'rgba' (three r187 passes it) is always valid. The view is
+    // still created without the swizzle.
+    const swizzle = descriptor?.swizzle
+    if (swizzle !== undefined && swizzle !== 'rgba') {
+      this.device.reportValidationError(`GPUTexture.createView(): swizzle "${String(swizzle)}" needs the texture-component-swizzle feature`)
+    }
     const id = call(() => N.webgpuCreateView(this[ID], descriptor && Object.keys(descriptor).length ? JSON.stringify(descriptor) : ''))
     return new GPUTextureView(id, descriptor?.label as string | undefined)
   }

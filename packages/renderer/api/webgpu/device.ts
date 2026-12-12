@@ -189,7 +189,7 @@ export class GPUDevice extends EventTarget {
       viewFormats: descriptor.viewFormats ? [...descriptor.viewFormats] : [],
     }
     const id = call(() => N.webgpuCreateTexture(this[ID], JSON.stringify(desc)))
-    return new GPUTexture(id, this, { ...desc, ...size })
+    return new GPUTexture(id, this, { ...desc, ...size, textureBindingViewDimension: descriptor.textureBindingViewDimension })
   }
 
   createSampler(descriptor: Record<string, unknown> = {}): GPUSampler {
