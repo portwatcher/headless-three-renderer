@@ -1,17 +1,17 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { requireThree } from './three-module'
 import { arrayBufferView, ensureDirectoryUrl, installAnimationPointerExtension, installEmbeddedGlbImageNormalizer, installEncodedImageSupportProbe, installLocalFileFetch, installNodeVisibilityExtension, isAbsoluteOrSpecialAssetUrl, registerEncodedImageHandlers, resolveLoadingManagerUrl, resolveLocalAssetPath, resolveLocalRootDir } from './loaders.part-002'
 import { importGltfLoader, importVrmAnimationClipFactory, importVrmAnimationLoaderPlugin, importVrmLoaderPlugin, objectOptions, optionalBoolean, optionalFunction, optionalLoadingManager, optionalNonNegativeInteger, optionalNonNegativeNumber, optionalString, registerLoaderPlugin, requiredString, validateLoadGltfFromFileOptions, validateNodeGltfLoaderOptions } from './loaders.part-003'
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-export const { AnimationMixer, ColorKeyframeTrack, InterpolateDiscrete, InterpolateLinear, LoadingManager, Texture } = require('three') as {
+export const { AnimationMixer, ColorKeyframeTrack, InterpolateDiscrete, InterpolateLinear, LoadingManager, Texture } = requireThree<{
   AnimationMixer: AnimationMixerConstructor
   ColorKeyframeTrack: KeyframeTrackConstructor
   InterpolateDiscrete: number
   InterpolateLinear: number
   LoadingManager: new () => ThreeLoadingManagerLike
   Texture: new () => TextureLike
-}
+}>()
 
 export type VrmAnimationActionLike = {
   play(): unknown

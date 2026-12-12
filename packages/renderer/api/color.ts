@@ -1,5 +1,6 @@
 import type { Color4, RenderOutputColorSpace, ThreeColorLike, ThreeSceneRootLike, RenderOptions } from './types'
 import { clamp01, areFiniteNumbers } from './math'
+import { requireThree } from './three-module'
 
 type ColorLikeWithAlpha = Partial<ThreeColorLike> & { a?: unknown }
 interface ThreeColorStyleParser {
@@ -13,11 +14,10 @@ interface ThreeColorManagementState {
   enabled: boolean
 }
 
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const { Color: ThreeColor, ColorManagement: ThreeColorManagement } = require('three') as {
+const { Color: ThreeColor, ColorManagement: ThreeColorManagement } = requireThree<{
   Color: new () => ThreeColorStyleParser
   ColorManagement: ThreeColorManagementState
-}
+}>()
 
 export const DEFAULT_BACKGROUND_COLOR: Color4 = [0.04, 0.045, 0.05, 1]
 
