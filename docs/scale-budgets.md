@@ -60,7 +60,8 @@ budgets above (mesh, light, shadow-layer, CPU-deformation) apply to it: skinning
 morph targets and lighting run in three's WGSL on the GPU, and the scene is not
 re-extracted each frame. Measured for a streaming server case (one VRM character with
 MToon materials, eight textures prepared at a 1024-pixel edge, 1280x720, 30 fps
-paced, packed NV12 out, Apple M3 Pro, Metal):
+paced, packed NV12 out, Apple M3 Pro, Metal; measured with three r180 and the r180
+shading of the scene renderer, not repeated with r187):
 
 | | Scene renderer, classic `MToonMaterial` | WebGPU path, `MToonNodeMaterial` |
 | --- | ---: | ---: |

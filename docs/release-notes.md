@@ -1,5 +1,50 @@
 # Release Notes
 
+## 0.6.0 (unreleased)
+
+This release follows Three.js r187 (the current release) instead of r180 and adds
+`@headless-three/renderer/webgpu`, which runs three's own `WebGPURenderer` in Node.js.
+
+- The scene renderer's look follows Three.js r187 `WebGLRenderer` (checked against
+  Chrome WebGL r187: 42 parity scenes within 2-3 levels, 108 golden fixtures).
+  r181-r187 changed standard and physical lighting: a DFG lookup table instead of
+  `DFGApprox`, multi-scattering energy compensation for direct light, a `1 - F` weight
+  on direct diffuse light, indirect diffuse light reduced by the dielectric specular
+  energy, separate dielectric and metal multiple scattering, minimum roughness 0.045,
+  and new sheen terms. Rough metals are brighter (a white metal at roughness 1 reflects
+  about as much as a white diffuse surface), and dielectrics are a few levels darker.
+- Image-based light uses a GPU port of the r187 `PMREMGenerator`: a cube with GGX mip
+  levels (at least 256 px faces) instead of the r180 CubeUV atlas from a CPU port.
+  Environments smaller than 64 px (equirectangular) or 16 px (cube faces) now light
+  materials, as in r187, where r180 gave them no image-based light.
+- `MeshLambertMaterial` and `MeshPhongMaterial` without an `envMap` of their own take
+  the irradiance of `scene.environment` (r183). PCF shadows use five Vogel-disk samples
+  rotated per pixel by interleaved gradient noise (r182). `BackSide` meshes keep their
+  vertex tangents (r185).
+- Three.js 0.150 and later remain supported. With r180 the package loads and renders as
+  before but with the r187 look; there is no switch back to the r180 model. Against r180
+  WebGL output the parity cases change by up to 13 levels for direct PBR light, 28 for
+  environment light on PBR materials, 38 for `BackSide` normal maps, 44 for Lambert and
+  Phong under an environment, and 95 for small environments. `test:three-r180` renders PBR, environment, shadow, glTF, and VRM
+  scenes with three 0.180.0.
+- The package loads three's ES module build where Node.js can require ES modules (20.19+,
+  22.12+), so three r187 prints no `require('three')` deprecation warning and the
+  application's three and the package's are one module. It reads
+  `iridescenceThicknessMinimum`/`Maximum` where they exist (r187 warns on every read of
+  `iridescenceThicknessRange`).
+- `Renderer` and its `backend`, `info`, `nodes`, `lighting`, `renderLists`, and `state`
+  facades have the members that r181-r187 added to the corresponding three classes;
+  `PMREMGenerator` and `GTAOPass` shader passes of r187 fail with the same guidance as
+  their r180 versions.
+- New entry `@headless-three/renderer/webgpu`: a WebGPU JavaScript API (`navigator.gpu`)
+  on the native wgpu, on which three's `WebGPURenderer` runs unchanged, with r187 and
+  with r180. Frames are read back as RGBA or PNG or captured into the GPU frame pool
+  (NV12, P010, I420, packed NV12) without a CPU copy. Its acceptance scenes match Dawn
+  within 1 level and Chrome WebGPU within 2 levels on Apple Metal, for both releases.
+  See [the WebGPU path guide](./webgpu.md).
+- The GPU frame pools run on a media context, so that a pool can also serve a WebGPU
+  device; the scene renderer's output is unchanged.
+
 ## 0.5.2
 
 - Added `nv12-packed` pools and `renderNv12()` for rawvideo encoders. A GPU

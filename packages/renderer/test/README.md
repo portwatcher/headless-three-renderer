@@ -74,17 +74,19 @@ Set `HEADLESS_THREE_REQUIRE_BROWSER_REFERENCES=1` in CI when golden references a
 ## Parity References
 
 `parity-references.json` comes from `browser-reference/parity.html`, rendered by Chrome with
-Three.js r180 (the lighting model of this renderer; r181+ changed PBR lighting and added
-scene-environment lighting for Lambert/Phong, so the generator refuses other revisions). The
-committed values come from Chrome 154 on an NVIDIA GPU through ANGLE D3D11; SwiftShader output
-of the same page differs by at most 1 level. To regenerate:
+Three.js r187 (the lighting model of this renderer and the package's three dev dependency; the
+generator refuses other revisions) and @pixiv/three-vrm 3.4.4. The committed values come from
+Chrome 158 on Apple Metal through ANGLE. To regenerate:
 
 ```bash
-npm install --prefix /tmp/three-r180 three@0.180.0
-pnpm -C packages/renderer run generate:parity-reference -- --browser-executable "/path/to/chrome" --three /tmp/three-r180/node_modules/three
+pnpm -C packages/renderer run generate:parity-reference -- --browser-executable "/path/to/chrome"
 # compare another GPU or SwiftShader without writing:
-pnpm -C packages/renderer run generate:parity-reference -- --browser-executable "/path/to/chrome" --three /tmp/three-r180/node_modules/three --swiftshader --check test/parity-references.json
+pnpm -C packages/renderer run generate:parity-reference -- --browser-executable "/path/to/chrome" --swiftshader --check test/parity-references.json
 ```
+
+The golden browser references (`browser-reference/references/<platform>`) come from the same
+three release through `generate:browser-reference` on SwiftShader; the linux-x64 set was
+rendered in a linux/amd64 container with Google Chrome.
 
 ## Adding visual-regression snapshots (optional)
 
