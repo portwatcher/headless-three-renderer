@@ -133,9 +133,17 @@ to read the asset URLs; `file://` needs a small fetch wrapper, see
 three would size as 1×1: call `prepareTextureImages(gltf.scene)` before the first
 render. `createImageBitmap()` cannot resize (`resizeWidth`/`resizeHeight` throw).
 
-## three.js r180 notes
+## three.js versions
 
-- three r180 starts a node frame (which updates skinning bone matrices) only in its
+three r187 (the current release) and r180 run unchanged; the conformance scenes run
+with both. For VRM, `@pixiv/three-vrm` 3.4.4's node materials do not load with r187
+(they import `transformedNormalView`, which r187 removed): use 3.6.1 or later there.
+three r187's `WebGPURenderer` builds descriptors as classes and reads
+`GPUTexture.textureBindingViewDimension` and the `swizzle` of texture views; this
+entry supports both (only the identity swizzle `'rgba'`, as the device has no
+`texture-component-swizzle` feature).
+
+- three starts a node frame (which updates skinning bone matrices) only in its
   own `requestAnimationFrame` loop. Rendering new poses back to back with no tick in
   between draws a skinned mesh in a stale pose, in browsers as well. When rendering
   outside the animation loop, start a frame before each new pose:
@@ -159,20 +167,26 @@ render. `createImageBitmap()` cannot resize (`resizeWidth`/`resizeHeight` throw)
 
 ## Conformance
 
-`packages/webgpu-conformance` (private) pins three 0.180.0 and @pixiv/three-vrm 3.4.4
-and runs six acceptance scenes with three's `WebGPURenderer` unchanged: lit
+`packages/webgpu-conformance` (private) pins three 0.187.0 with @pixiv/three-vrm 3.6.1,
+and three 0.180.0 with @pixiv/three-vrm 3.4.4 as aliases, and runs six acceptance scenes
+with three's `WebGPURenderer` unchanged, once per release: lit
 `MeshStandardNodeMaterial` meshes with textures and a shadow; a skinned glTF and a
 morph-target glTF over four frames; a custom TSL material; a render target plus a
 full-screen post-process quad; a compute node with readback; a VRM with
 `MToonNodeMaterial` at pixel ratios 1 and 2. References come from the same scenes on
-Dawn (npm `webgpu`). On Apple Metal the outputs of this implementation, Dawn and
-Chrome 158 WebGPU agree within 1 level against Dawn and within 2 levels against
-Chrome on every frame (the Chrome differences are its JPEG decoder on one texture).
+Dawn (npm `webgpu`), one set per release. On Apple Metal the outputs of this
+implementation, Dawn and Chrome 158 WebGPU agree within 1 level against Dawn and within
+2 levels against Chrome on every frame, at pixel ratios 1 and 2, for r187 and for r180
+(the Chrome differences are its JPEG decoder on one texture). With r187, three's bloom,
+`SkyMesh`, `WaterMesh` and storage-texture compute also equal Dawn; `Line2` differs at one
+edge pixel of 76,800; the `TiledLighting` addon no longer exists (removed in r185).
 On Linux with Mesa llvmpipe the same scenes stay within a mean difference of
 0.6 and a p99 of 7 levels of the Metal references, with isolated edge pixels
-rasterized differently. The surface three uses for these scenes, recorded on Dawn,
-is 48 methods, 13 attributes, 233 descriptor fields, 5 texture formats and 5
-vertex formats.
+rasterized differently (measured with r180). The surface three r180 uses for these
+scenes, recorded on Dawn, is 48 methods, 13 attributes, 233 descriptor fields, 5
+texture formats and 5 vertex formats; r187 adds error scopes, `device.destroy()`,
+`onuncapturederror`, `textureBindingViewDimension`, view `swizzle`, ranged buffer
+mapping, `rg16float` and `uint16` indices, and no longer calls `setViewport`.
 
 The scene test compares with committed references and does not load Dawn. Dawn is
 needed only to render new references: npm `webgpu` 0.6.2 ships binaries that need
@@ -181,7 +195,8 @@ macOS 26.0 or later, Linux x64/arm64 with glibc 2.34 or later, or Windows x64/ar
 ## Cost
 
 One VRM character (MToon materials, 8 textures decoded once and limited to a
-1024-pixel edge), 1280×720, 30 fps paced, packed NV12 out, Apple M3 Pro:
+1024-pixel edge), 1280×720, 30 fps paced, packed NV12 out, Apple M3 Pro, measured with
+three r180 and the r180 shading of the scene renderer (not repeated with r187):
 
 | | Scene renderer, classic `MToonMaterial` | WebGPU path, node MToon material |
 | --- | ---: | ---: |

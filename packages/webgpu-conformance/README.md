@@ -1,9 +1,13 @@
 # WebGPU conformance scenes
 
-Private workspace package (never published). It runs three.js r180's own
-`WebGPURenderer` (`three/webgpu`, pinned to `three@0.180.0`), unchanged, in Node.js
-on [`@headless-three/renderer/webgpu`](../../docs/webgpu.md) and compares
-every frame with a reference rendered by the same code on
+Private workspace package (never published). It runs three.js' own
+`WebGPURenderer` (`three/webgpu`), unchanged, in Node.js on
+[`@headless-three/renderer/webgpu`](../../docs/webgpu.md) with two releases: three
+0.187.0 with `@pixiv/three-vrm` 3.6.1 (`test/scenes-r187.test.mjs`) and three 0.180.0 with
+`@pixiv/three-vrm` 3.4.4 (the aliases `three-r180` and `three-vrm-r180`,
+`test/scenes-r180.test.mjs`; `lib/three-release.mjs` maps the imports for r180). Every
+frame is compared with a reference of the same release (`references/r187`,
+`references/r180`) rendered by the same code on
 [Dawn](https://dawn.googlesource.com/dawn) through the npm `webgpu` package.
 
 | Scene | What it covers |
@@ -21,9 +25,9 @@ READMEs (Seed-san: VRM Public License 1.0).
 
 ```bash
 pnpm --filter @headless-three/webgpu-conformance test
-pnpm --filter @headless-three/webgpu-conformance generate:references  # loads Dawn
-pnpm --filter @headless-three/webgpu-conformance record:surface out.json
-pnpm --filter @headless-three/webgpu-conformance parity -- --pr=1,2
+pnpm --filter @headless-three/webgpu-conformance generate:references -- --three=r187  # loads Dawn
+pnpm --filter @headless-three/webgpu-conformance record:surface out.json --three=r187
+pnpm --filter @headless-three/webgpu-conformance parity -- --three=r187 --pr=1,2
 ```
 
 The references were rendered on Apple Metal, where Dawn and wgpu agree to the

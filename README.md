@@ -7,7 +7,7 @@ Headless Three.js ecosystem for rendering Three.js scenes outside the browser.
 | Package | Description |
 |---|---|
 | [`@headless-three/renderer`](./packages/renderer) | Headless `wgpu` renderer for Three.js scenes in Node.js, and a WebGPU API (`@headless-three/renderer/webgpu`) for three.js' own `WebGPURenderer` |
-| [`@headless-three/webgpu-conformance`](./packages/webgpu-conformance) | Private: three.js r180 `WebGPURenderer` acceptance scenes compared with Dawn |
+| [`@headless-three/webgpu-conformance`](./packages/webgpu-conformance) | Private: three.js r187 and r180 `WebGPURenderer` acceptance scenes compared with Dawn |
 
 ## `@headless-three/renderer`
 
@@ -120,7 +120,7 @@ const pool = canvas.createFramePool({ format: 'nv12-packed', capacity: 1 })
 const nv12 = await pool.captureNv12(canvas) // GPU conversion, packed NV12 readback only
 ```
 
-See the [WebGPU path guide](./docs/webgpu.md) for the API, image sources, frame pools, three.js r180 notes, parity with Dawn and Chrome, and cost.
+See the [WebGPU path guide](./docs/webgpu.md) for the API, image sources, frame pools, three.js version notes, parity with Dawn and Chrome, and cost.
 
 ### Supported Three.js Surface
 
@@ -137,8 +137,8 @@ The current release supports:
 - PBR metallic/roughness lighting, physical material extensions, alpha testing, alpha hash, alpha-to-coverage, wireframe output, fog, blending, stencil state, local and global clipping, and material render-state validation.
 - Raw texture data and encoded PNG/JPEG/WebP texture buffers, including common channel formats, color-space handling, UV transforms, selected UV channels, wrap modes, filters, generated mipmaps, explicit raw mipmaps on supported slots, anisotropy, canvas-like texture readback, and WebP helper probing.
 - Ambient, directional, point, spot, hemisphere, rect-area, and light-probe lighting in Three.js r155+ physical light units, plus directional, spot, point, and cascaded directional shadows within the documented native shadow-layer budget.
-- Image-based lighting from scene environments, reflection probes, and supported material `envMap` inputs, including equirectangular, six-face cube, CubeUV, and packed PMREM/CubeUV sources, through a CPU port of the Three.js r180 `PMREMGenerator` for standard and physical materials.
-- Lighting, sRGB output, and sRGB texture filtering follow Three.js r180 `WebGLRenderer`; a parity suite compares 42 scenes with Chrome WebGL output within 2-3 levels.
+- Image-based lighting from scene environments, reflection probes, and supported material `envMap` inputs, including equirectangular, six-face cube, CubeUV, and packed PMREM/CubeUV sources, through a GPU port of the Three.js r187 `PMREMGenerator` for standard and physical materials (and the irradiance for Lambert and Phong).
+- Lighting, sRGB output, and sRGB texture filtering follow Three.js r187 `WebGLRenderer` (the DFG lookup table, multi-scattering for direct light, the cube PMREM with GGX mip levels, environment light for Lambert and Phong, Vogel-disk PCF shadows); a parity suite compares 42 scenes with Chrome WebGL output within 2-3 levels. Three.js 0.150 and later load and render; with r180 the look is that of r187.
 - VRM and VRMA still-frame flows through the optional Pixiv loaders, CPU skinning, skeletal animation, and morph targets. Pixiv MToon surfaces retain authored shade colors, rim/matcap lighting, and extruded outlines; see the compatibility matrix for remaining limitations.
 - WebGLRenderer/CommonRenderer compatibility state for many high-level renderer properties and no-op lifecycle methods that existing Three.js integrations probe.
 - Custom WGSL fragment bodies through `material.userData.headlessThreeRenderer.fragmentWgsl`.
