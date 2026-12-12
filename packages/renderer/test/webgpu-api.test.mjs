@@ -126,6 +126,24 @@ test('routes errors through error scopes and uncapturederror', async () => {
   assert.ok(uncaptured.at(-1) instanceof webgpu.GPUError)
 })
 
+test('accepts the three r187 texture fields: textureBindingViewDimension and identity swizzles', async () => {
+  const texture = device.createTexture({
+    size: [4, 4],
+    format: 'rgba8unorm',
+    usage: GPUTextureUsage.TEXTURE_BINDING,
+    textureBindingViewDimension: '2d',
+  })
+  assert.equal(texture.textureBindingViewDimension, '2d')
+  device.pushErrorScope('validation')
+  texture.createView({ swizzle: 'rgba', usage: 0 })
+  assert.equal(await device.popErrorScope(), null, 'the identity swizzle needs no feature')
+  device.pushErrorScope('validation')
+  texture.createView({ swizzle: 'bgra' })
+  const error = await device.popErrorScope()
+  assert.match(error?.message ?? '', /texture-component-swizzle/)
+  texture.destroy()
+})
+
 test('rejects bad async pipelines with GPUPipelineError and reports compilation messages', async () => {
   const module = device.createShaderModule({ code: '@fragment fn fs() -> @location(0) vec4f { return missing; }' })
   const info = await module.getCompilationInfo()
