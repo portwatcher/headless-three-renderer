@@ -10,11 +10,12 @@ import { compareFrames, readPng, writePng } from '../lib/compare.mjs'
 import { SCENES, loadThree, runScene } from '../lib/run-scene.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
-const references = path.join(root, 'references')
+const release = 'r180'
+const references = path.join(root, 'references', release)
 const failures = path.join(root, 'out', 'failures')
 
 ours.install()
-const three = await loadThree()
+const three = await loadThree(release)
 
 // The references come from Dawn on Apple Metal; there the two implementations agree
 // to the last bit. Other GPUs and drivers (llvmpipe/lavapipe in CI) rasterize and
@@ -25,7 +26,7 @@ const limits = appleMetal ? { mean: 0.25, p99: 1 } : { mean: 3, p99: 24 }
 const cases = [...SCENES.map((scene) => [scene, 1]), ['f-vrm-mtoon', 2]]
 
 for (const [sceneName, pixelRatio] of cases) {
-  test(`${sceneName} at pixel ratio ${pixelRatio} matches the Dawn reference`, async () => {
+  test(`three ${release} ${sceneName} at pixel ratio ${pixelRatio} matches the Dawn reference`, async () => {
     const result = await runScene(ours, three, sceneName, { pixelRatio })
     assert.deepEqual(result.errors, [], 'no WebGPU validation errors')
     result.frames.forEach((frame, index) => {

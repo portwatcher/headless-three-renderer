@@ -13,8 +13,10 @@
   },
   "devDependencies": {
     "@headless-three/renderer": "workspace:*",
-    "@pixiv/three-vrm": "3.4.4",
-    "three": "0.180.0",
+    "@pixiv/three-vrm": "3.6.1",
+    "three": "0.187.0",
+    "three-r180": "npm:three@0.180.0",
+    "three-vrm-r180": "npm:@pixiv/three-vrm@3.4.4",
     "webgpu": "0.6.2"
   }
 }

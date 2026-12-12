@@ -1,11 +1,15 @@
 // Renders one acceptance scene with three's WebGPURenderer, unchanged, on the
 // environment's navigator.gpu, and returns its frames as RGBA8.
+import { selectThreeRelease } from './three-release.mjs'
+
 export const SCENES = ['a-lit-shadow', 'b-skin-morph', 'c-custom-tsl', 'd-rtt-post', 'e-compute', 'f-vrm-mtoon']
 
-export async function loadThree() {
+export async function loadThree(release) {
+  const selected = selectThreeRelease(release)
   const THREE = await import('three/webgpu')
   const TSL = await import('three/tsl')
-  return { THREE, TSL }
+  if (`r${THREE.REVISION}` !== selected) throw new Error(`loaded three r${THREE.REVISION}, expected ${selected}`)
+  return { THREE, TSL, release: selected }
 }
 
 export function advanceNodeFrame(renderer) {

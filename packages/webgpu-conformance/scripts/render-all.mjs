@@ -1,4 +1,4 @@
-// node scripts/render-all.mjs --env=ours|dawn --out=dir [--pr=1,2] [scene...]
+// node scripts/render-all.mjs --env=ours|dawn --out=dir [--three=r187|r180] [--pr=1,2] [scene...]
 // Renders acceptance scenes in this process with one WebGPU implementation and
 // writes <scene>-pr<ratio>-f<frame>.png plus results.json (checks, errors, timings).
 import fs from 'node:fs'
@@ -14,7 +14,7 @@ const out = path.resolve(flags.out ?? `out/${env.name}`)
 const ratios = (flags.pr ?? '1').split(',').map(Number)
 fs.mkdirSync(out, { recursive: true })
 await env.install({ record: flags.record !== undefined })
-const three = await loadThree()
+const three = await loadThree(flags.three)
 const results = {}
 for (const sceneName of scenes.length ? scenes : SCENES) {
   for (const pixelRatio of ratios) {
@@ -22,7 +22,7 @@ for (const sceneName of scenes.length ? scenes : SCENES) {
     const result = await runScene(env, three, sceneName, { pixelRatio })
     result.frames.forEach((frame, index) => writePng(path.join(out, `${sceneName}-pr${pixelRatio}-f${index}.png`), frame))
     results[`${sceneName}-pr${pixelRatio}`] = { check: result.check, errors: result.errors, ms: Math.round(performance.now() - started) }
-    console.log(`${env.name} ${sceneName} @${pixelRatio}x: ${result.frames.length} frame(s), ${result.errors.length} error(s), ${results[`${sceneName}-pr${pixelRatio}`].ms} ms`)
+    console.log(`${env.name} ${three.release} ${sceneName} @${pixelRatio}x: ${result.frames.length} frame(s), ${result.errors.length} error(s), ${results[`${sceneName}-pr${pixelRatio}`].ms} ms`)
   }
 }
 fs.writeFileSync(path.join(out, 'results.json'), JSON.stringify(results, null, 1))
