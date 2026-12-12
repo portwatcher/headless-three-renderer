@@ -139,9 +139,8 @@ render. `createImageBitmap()` cannot resize (`resizeWidth`/`resizeHeight` throw)
   own `requestAnimationFrame` loop. Rendering new poses back to back with no tick in
   between draws a skinned mesh in a stale pose, in browsers as well. When rendering
   outside the animation loop, start a frame before each new pose:
-  `renderer._nodes.nodeFrame.update()` (what Npcify's `advanceNodeFrame()` does). A
-  server that renders on a timer gets the ticks from the installed
-  `requestAnimationFrame`.
+  `renderer._nodes.nodeFrame.update()`. A server that renders on a timer gets the
+  ticks from the installed `requestAnimationFrame`.
 - three renders the scene into a half-float target and converts to the output
   colour space in a final pass; blending happens in linear light.
 
@@ -175,13 +174,16 @@ rasterized differently. The surface three uses for these scenes, recorded on Daw
 is 48 methods, 13 attributes, 233 descriptor fields, 5 texture formats and 5
 vertex formats.
 
+The scene test compares with committed references and does not load Dawn. Dawn is
+needed only to render new references: npm `webgpu` 0.6.2 ships binaries that need
+macOS 26.0 or later, Linux x64/arm64 with glibc 2.34 or later, or Windows x64/arm64.
+
 ## Cost
 
-One VRM character (MToon materials, 8 textures prepared at a 1024-pixel edge as
-Npcify's `render-streamer` prepares them), 1280×720, 30 fps paced, packed NV12 out,
-Apple M3 Pro:
+One VRM character (MToon materials, 8 textures decoded once and limited to a
+1024-pixel edge), 1280×720, 30 fps paced, packed NV12 out, Apple M3 Pro:
 
-| | Scene renderer, classic `MToonMaterial` | WebGPU path, `MToonNodeMaterial` (Npcify) |
+| | Scene renderer, classic `MToonMaterial` | WebGPU path, node MToon material |
 | --- | ---: | ---: |
 | CPU per frame, all threads | 24.3 ms (61 % of one core) | 3.2 ms (9.6 %) |
 | JavaScript thread per frame, median / p95 | 13.8 / 57.5 ms | 2.0 / 4.0 ms |

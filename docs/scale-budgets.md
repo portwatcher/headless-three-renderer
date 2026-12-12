@@ -58,7 +58,7 @@ published native packages:
 The [WebGPU path](./webgpu.md) runs three.js' own `WebGPURenderer`, so none of the
 budgets above (mesh, light, shadow-layer, CPU-deformation) apply to it: skinning,
 morph targets and lighting run in three's WGSL on the GPU, and the scene is not
-re-extracted each frame. Measured for Npcify's server case (one VRM character with
+re-extracted each frame. Measured for a streaming server case (one VRM character with
 MToon materials, eight textures prepared at a 1024-pixel edge, 1280x720, 30 fps
 paced, packed NV12 out, Apple M3 Pro, Metal):
 
