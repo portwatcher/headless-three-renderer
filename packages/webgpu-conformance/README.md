@@ -21,10 +21,16 @@ READMEs (Seed-san: VRM Public License 1.0).
 
 ```bash
 pnpm --filter @headless-three/webgpu-conformance test
-pnpm --filter @headless-three/webgpu-conformance generate:references  # Dawn; macOS/Linux/Windows x64
+pnpm --filter @headless-three/webgpu-conformance generate:references  # loads Dawn
 pnpm --filter @headless-three/webgpu-conformance record:surface out.json
 pnpm --filter @headless-three/webgpu-conformance parity -- --pr=1,2
 ```
 
 The references were rendered on Apple Metal, where Dawn and wgpu agree to the
 last bit; other drivers get looser bounds in `test/scenes.test.mjs`.
+
+`test` compares with the committed references and does not load Dawn. Only
+`generate:references`, `parity` and `record:surface` load the Dawn oracle; its
+prebuilt binaries (npm `webgpu` 0.6.2) need macOS 26.0 or later, Linux x64/arm64
+with glibc 2.34 or later and GCC 12's libstdc++, or Windows x64/arm64. On other
+hosts these scripts stop with a message that says so.
