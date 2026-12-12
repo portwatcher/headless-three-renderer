@@ -237,6 +237,44 @@ export class RendererBackendState {
     throw unsupportedBackendOperationError('Renderer.backend.createIndirectStorageAttribute', 'backend indirect storage buffer creation')
   }
 
+  createUniformBuffer(): never {
+    throw unsupportedBackendOperationError('Renderer.backend.createUniformBuffer', 'backend uniform buffer creation')
+  }
+
+  destroyUniformBuffer(): never {
+    throw unsupportedBackendOperationError('Renderer.backend.destroyUniformBuffer', 'backend uniform buffer disposal')
+  }
+
+  deleteVertexState(): never {
+    throw unsupportedBackendOperationError('Renderer.backend.deleteVertexState', 'WebGL vertex-array state disposal')
+  }
+
+  destroyPipeline(): never {
+    throw unsupportedBackendOperationError('Renderer.backend.destroyPipeline', 'backend pipeline disposal')
+  }
+
+  getOcclusionData(): never {
+    throw unsupportedBackendOperationError('Renderer.backend.getOcclusionData', 'occlusion query results')
+  }
+
+  // Three.js r187 Backend: the attribute whose buffer holds the data.
+  getBufferAttribute<T extends { isInterleavedBufferAttribute?: boolean; data?: unknown }>(attribute: T): unknown {
+    return attribute?.isInterleavedBufferAttribute === true ? attribute.data : attribute
+  }
+
+  // This backend records no timestamp queries.
+  hasTimestampQuery(uid: unknown): boolean {
+    assertTimestampUid(uid, 'Renderer.backend.hasTimestampQuery uid')
+    return false
+  }
+
+  // No-ops in the Three.js r187 Backend base class.
+  destroyCanvasTarget(_canvasTarget?: unknown): void {}
+
+  resetState(): void {}
+
+  setXRTarget(_xrTarget?: unknown): void {}
+
   _getTransformFeedback(): never {
     throw unsupportedBackendOperationError('Renderer.backend._getTransformFeedback', 'WebGL transform-feedback state')
   }

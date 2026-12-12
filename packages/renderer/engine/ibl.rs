@@ -6,13 +6,14 @@ use std::thread;
 
 use anyhow::{Context, Result};
 
-use crate::pmrem::{Equirect, EquirectSampling, equirect_to_cube_uv};
+use crate::pmrem::{EnvWrap, Equirect, EquirectSampling};
 
-/// Image-based lighting data, prepared on the CPU from an equirectangular HDR/LDR environment as
-/// Three.js r180 WebGLRenderer does:
-/// 1. the PMREM CubeUV atlas (`PMREMGenerator.fromEquirectangular`) that MeshStandardMaterial and
-///    MeshPhysicalMaterial sample with `textureCubeUV` for diffuse and specular light, and
-/// 2. the unblurred cube map (`WebGLCubeMaps`) for the legacy MeshBasic/Lambert/Phong envMap.
+/// Image-based lighting data, prepared on the CPU from an equirectangular HDR/LDR environment for
+/// the two maps of Three.js r187 WebGLRenderer:
+/// 1. the source of the PMREM (`PMREMGenerator`), which the GPU prefilters into a cube with GGX
+///    mip levels (`renderer/pmrem_gpu.rs`); MeshStandardMaterial and MeshPhysicalMaterial sample
+///    its radiance and irradiance, MeshLambertMaterial and MeshPhongMaterial its irradiance, and
+/// 2. the unblurred cube map (`WebGLEnvironments`) for the legacy MeshBasic/Lambert/Phong envMap.
 ///
 /// Both hold linear RGBA16F texels, so HDR values above 1 survive.
 const MAX_ENV_CUBE_SIZE: u32 = 512;
@@ -24,20 +25,59 @@ pub struct IblMaps {
     /// Legacy environment cube: 6 faces of RGBA16F texels (little-endian bytes), WebGPU face order.
     pub env_cube_faces: Vec<Vec<u8>>,
     pub env_cube_size: u32,
-    /// PMREM CubeUV atlas as RGBA16F bytes; row 0 is the bottom row of the WebGL render target.
-    pub cube_uv: Vec<u8>,
-    pub cube_uv_width: u32,
-    pub cube_uv_height: u32,
-    /// `CUBEUV_MAX_MIP`: log2 of the PMREM cube face size.
-    pub cube_uv_max_mip: f32,
+    /// The equirect source of the PMREM, when a material samples it.
+    pub pmrem: Option<PmremSource>,
     /// Hash of the source pixels and sampling state, for GPU upload caches.
     pub content_key: u64,
+}
+
+impl IblMaps {
+    /// `ENVMAP_MAX_LOD`: the last mip level of the PMREM cube (0 without a PMREM).
+    pub fn pmrem_max_lod(&self) -> f32 {
+        self.pmrem
+            .as_ref()
+            .map_or(0.0, |source| pmrem_max_lod(source.cube_size) as f32)
+    }
+}
+
+/// The equirectangular environment as the PMREM generator samples it.
+pub struct PmremSource {
+    /// RGBA16F texels in WebGL upload order: row 0 is texture coordinate t = 0.
+    pub texels: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+    /// Face size of the PMREM cube: `PMREMGenerator._setSize`.
+    pub cube_size: u32,
+    pub linear: bool,
+    pub wrap_s: EnvWrap,
+    pub wrap_t: EnvWrap,
+}
+
+// Three.js r187 PMREMGenerator: MIN_SIZE and LOD_MIN.
+const PMREM_MIN_SIZE: u32 = 256;
+const PMREM_LOD_MIN: u32 = 3;
+
+/// `PMREMGenerator._setSize`: the largest power of two not above the cube face size (a fourth of
+/// an equirect's width), at least 256, so that every PMREM has its mip levels.
+pub fn pmrem_cube_size(equirect_width: u32, cube_face_size: Option<u32>) -> u32 {
+    let size = cube_face_size.map_or(equirect_width as f32 / 4.0, |face| face as f32);
+    let floor = if size >= 1.0 {
+        1u32 << (size.log2().floor() as u32).min(15)
+    } else {
+        0
+    };
+    floor.max(PMREM_MIN_SIZE)
+}
+
+/// The last PMREM mip level, whose faces are 2^LOD_MIN (8) px.
+pub fn pmrem_max_lod(cube_size: u32) -> u32 {
+    cube_size.trailing_zeros().saturating_sub(PMREM_LOD_MIN)
 }
 
 /// Which environment representations the scene's materials sample.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct IblNeeds {
-    pub cube_uv: bool,
+    pub pmrem: bool,
     pub env_cube: bool,
 }
 
@@ -55,10 +95,11 @@ struct IblCacheKey {
     pixels_hash: u64,
     sampling: EquirectSampling,
     needs: IblNeeds,
+    cube_face_size: Option<u32>,
 }
 
 impl IblCacheKey {
-    fn new(env_map: &EnvMap, sampling: EquirectSampling, needs: IblNeeds) -> Self {
+    fn new(env_map: &EnvMap, sampling: EquirectSampling, needs: IblNeeds, cube_face_size: Option<u32>) -> Self {
         let mut hasher = DefaultHasher::new();
         for pixel in &env_map.pixels {
             for channel in pixel {
@@ -71,6 +112,7 @@ impl IblCacheKey {
             pixels_hash: hasher.finish(),
             sampling,
             needs,
+            cube_face_size,
         }
     }
 
@@ -195,8 +237,14 @@ fn decode_ldr_environment_channel(value: u8, is_srgb: bool) -> f32 {
     }
 }
 
-pub fn compute_ibl(env_map: &EnvMap, sampling: EquirectSampling, needs: IblNeeds) -> Arc<IblMaps> {
-    let key = IblCacheKey::new(env_map, sampling, needs);
+/// `cube_face_size` is the face size of a cube environment that arrives as an equirect.
+pub fn compute_ibl(
+    env_map: &EnvMap,
+    sampling: EquirectSampling,
+    needs: IblNeeds,
+    cube_face_size: Option<u32>,
+) -> Arc<IblMaps> {
+    let key = IblCacheKey::new(env_map, sampling, needs, cube_face_size);
     let cache = IBL_MAPS.get_or_init(|| Mutex::new(HashMap::new()));
     if let Some(maps) = cache
         .lock()
@@ -211,6 +259,7 @@ pub fn compute_ibl(env_map: &EnvMap, sampling: EquirectSampling, needs: IblNeeds
         env_map,
         sampling,
         needs,
+        cube_face_size,
         key.content_key(),
     ));
     let mut guard = cache
@@ -226,6 +275,7 @@ fn compute_ibl_uncached(
     env_map: &EnvMap,
     sampling: EquirectSampling,
     needs: IblNeeds,
+    cube_face_size: Option<u32>,
     content_key: u64,
 ) -> IblMaps {
     let source = Equirect {
@@ -234,22 +284,7 @@ fn compute_ibl_uncached(
         height: env_map.height,
         sampling,
     };
-    // Without an atlas (no standard material uses it, or an input narrower than 64 px like
-    // Three.js) a 1x1 black atlas gives no image-based light.
-    let atlas = if needs.cube_uv {
-        equirect_to_cube_uv(&source)
-    } else {
-        None
-    };
-    let (cube_uv, cube_uv_width, cube_uv_height, cube_uv_max_mip) = match atlas {
-        Some(atlas) => (
-            rgba16f_bytes(&atlas.texels),
-            atlas.width,
-            atlas.height,
-            atlas.lod_max as f32,
-        ),
-        None => (rgba16f_bytes(&[[0.0; 3]]), 1, 1, 0.0),
-    };
+    let pmrem = needs.pmrem.then(|| pmrem_source(env_map, sampling, cube_face_size));
     let (env_cube_faces, env_cube_size) = if needs.env_cube {
         let size = env_map.height.clamp(1, MAX_ENV_CUBE_SIZE);
         (equirect_to_cube_faces(&source, size), size)
@@ -259,11 +294,27 @@ fn compute_ibl_uncached(
     IblMaps {
         env_cube_faces,
         env_cube_size,
-        cube_uv,
-        cube_uv_width,
-        cube_uv_height,
-        cube_uv_max_mip,
+        pmrem,
         content_key,
+    }
+}
+
+fn pmrem_source(env_map: &EnvMap, sampling: EquirectSampling, cube_face_size: Option<u32>) -> PmremSource {
+    let width = env_map.width as usize;
+    let height = env_map.height as usize;
+    let mut rows = Vec::with_capacity(width * height);
+    for gl_row in 0..height {
+        let row = if sampling.flip_y { height - 1 - gl_row } else { gl_row };
+        rows.extend_from_slice(&env_map.pixels[row * width..(row + 1) * width]);
+    }
+    PmremSource {
+        texels: rgba16f_bytes(&rows),
+        width: env_map.width,
+        height: env_map.height,
+        cube_size: pmrem_cube_size(env_map.width, cube_face_size),
+        linear: sampling.linear,
+        wrap_s: sampling.wrap_s,
+        wrap_t: sampling.wrap_t,
     }
 }
 
@@ -393,7 +444,7 @@ fn half_to_f32(h: u16) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{EnvMap, IblCacheKey, IblNeeds, f32_to_f16, half_to_f32};
+    use super::{EnvMap, IblCacheKey, IblNeeds, f32_to_f16, half_to_f32, pmrem_cube_size, pmrem_max_lod};
     use crate::pmrem::{EnvWrap, EquirectSampling};
 
     const SAMPLING: EquirectSampling = EquirectSampling {
@@ -403,7 +454,7 @@ mod tests {
         wrap_t: EnvWrap::Clamp,
     };
     const NEEDS: IblNeeds = IblNeeds {
-        cube_uv: true,
+        pmrem: true,
         env_cube: false,
     };
 
@@ -415,24 +466,24 @@ mod tests {
             height: 1,
         };
         assert_eq!(
-            IblCacheKey::new(&env, SAMPLING, NEEDS),
-            IblCacheKey::new(&env, SAMPLING, NEEDS)
+            IblCacheKey::new(&env, SAMPLING, NEEDS, None),
+            IblCacheKey::new(&env, SAMPLING, NEEDS, None)
         );
         let flipped = EquirectSampling {
             flip_y: true,
             ..SAMPLING
         };
         assert_ne!(
-            IblCacheKey::new(&env, SAMPLING, NEEDS),
-            IblCacheKey::new(&env, flipped, NEEDS)
+            IblCacheKey::new(&env, SAMPLING, NEEDS, None),
+            IblCacheKey::new(&env, flipped, NEEDS, None)
         );
         let both = IblNeeds {
-            cube_uv: true,
+            pmrem: true,
             env_cube: true,
         };
         assert_ne!(
-            IblCacheKey::new(&env, SAMPLING, NEEDS),
-            IblCacheKey::new(&env, SAMPLING, both)
+            IblCacheKey::new(&env, SAMPLING, NEEDS, None),
+            IblCacheKey::new(&env, SAMPLING, both, None)
         );
         let changed_env = EnvMap {
             pixels: vec![[0.1, 0.2, 0.35], [0.4, 0.5, 0.6]],
@@ -440,9 +491,23 @@ mod tests {
             height: 1,
         };
         assert_ne!(
-            IblCacheKey::new(&env, SAMPLING, NEEDS),
-            IblCacheKey::new(&changed_env, SAMPLING, NEEDS)
+            IblCacheKey::new(&env, SAMPLING, NEEDS, None),
+            IblCacheKey::new(&changed_env, SAMPLING, NEEDS, None)
         );
+    }
+
+    #[test]
+    fn pmrem_size_follows_three_r187() {
+        // A fourth of the equirect width, as a power of two, and at least 256.
+        assert_eq!(pmrem_cube_size(64, None), 256);
+        assert_eq!(pmrem_cube_size(2048, None), 512);
+        assert_eq!(pmrem_cube_size(3000, None), 512);
+        assert_eq!(pmrem_cube_size(4096, None), 1024);
+        // Cube sources use their face size.
+        assert_eq!(pmrem_cube_size(32, Some(8)), 256);
+        assert_eq!(pmrem_cube_size(2048, Some(512)), 512);
+        assert_eq!(pmrem_max_lod(256), 5);
+        assert_eq!(pmrem_max_lod(1024), 7);
     }
 
     #[test]

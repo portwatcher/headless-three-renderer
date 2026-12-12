@@ -54,7 +54,13 @@
     iridescence_thickness,
     iridescence_thickness,
   ) * physical_specular_intensity;
-  let f0 = mix(mix(dielectric_f0, iridescence_f0, iridescence_strength), albedo, metallic);
+  // Three.js r187 PhysicalMaterial: specularColor is the dielectric F0, specularColorBlended
+  // mixes in the metal color, and diffuseContribution excludes the metallic part.
+  let specular_color = mix(dielectric_f0, iridescence_f0, iridescence_strength);
+  let f0 = mix(specular_color, albedo, metallic);
+  let dfg = dfg_lut(roughness, saturate(dot(N, V)));
+  // Direct-light multi-scattering energy compensation (Turquin), as lights_fragment_begin.
+  let multi_scattering_compensation = vec3<f32>(1.0) + f0 * (1.0 / (dfg.x + dfg.y) - 1.0);
   let phong_specular_color = max(uniforms.physical_params2.rgb, vec3<f32>(0.0));
   let phong_shininess = max(uniforms.physical_params2.w, 0.0001);
   var phong_specular_strength = 1.0;
@@ -79,8 +85,10 @@
   var sheen_specular_direct = vec3<f32>(0.0);
   var sheen_specular_indirect = vec3<f32>(0.0);
 
-  // Only MeshStandardMaterial/MeshPhysicalMaterial use the PMREM path, as in Three.js.
+  // MeshStandardMaterial/MeshPhysicalMaterial use the PMREM radiance, as in Three.js.
   let has_ibl = uniforms.normal_map_params.w > 0.5 && use_specular;
+  // Lambert and Phong without an envMap of their own (r183).
+  let has_environment_irradiance = uniforms.normal_map_params.w > 0.5 && (use_lambert || use_phong) && !legacy_material_env;
   let has_light_probe = uniforms.light_probe_params.x > 0.5;
   // Three.js r155+ adds ambient, light-probe, hemisphere, and light-map irradiance and
   // applies it as irradiance * BRDF_Lambert(diffuseColor), so it is divided by PI.
@@ -110,6 +118,7 @@
 
       var L: vec3<f32>;
       var attenuation: f32 = 1.0;
+      let is_rect_area = light.light_type == 4u;
 
       if light.light_type == 0u {
         // Directional
@@ -151,20 +160,34 @@
       let irradiance = radiance * n_dot_l;
 
       if use_specular {
-        // Three.js RE_Direct_Physical.
+        // Three.js r187 RE_Direct_Physical.
         if has_clearcoat {
           let cc_irradiance = saturate(dot(Ncc, L)) * radiance;
-          clearcoat_specular_direct += cc_irradiance * brdf_ggx(L, V, Ncc, vec3<f32>(0.04), 1.0, clearcoat_roughness);
+          clearcoat_specular_direct += cc_irradiance * brdf_ggx(L, V, Ncc, vec3<f32>(0.04), 1.0, max(clearcoat_roughness, 0.045));
         }
+        var lit = irradiance;
         if has_sheen {
-          sheen_specular_direct += irradiance * brdf_sheen(L, V, N, sheen_color, sheen_roughness);
+          sheen_specular_direct += lit * brdf_sheen(L, V, N, sheen_color, sheen_roughness);
+          let sheen_albedo = max(ibl_sheen_brdf(N, V, sheen_roughness), ibl_sheen_brdf(N, L, sheen_roughness));
+          lit *= 1.0 - max(max(sheen_color.r, sheen_color.g), sheen_color.b) * sheen_albedo;
         }
+        var specular_brdf: vec3<f32>;
         if has_anisotropy {
-          direct_specular += irradiance * brdf_ggx_anisotropic(L, V, N, f0, specular_f90, roughness, anisotropy_alpha_t, anisotropy_t, anisotropy_b);
+          specular_brdf = brdf_ggx_anisotropic(L, V, N, f0, specular_f90, roughness, anisotropy_alpha_t, anisotropy_t, anisotropy_b);
         } else {
-          direct_specular += irradiance * brdf_ggx(L, V, N, f0, specular_f90, roughness);
+          specular_brdf = brdf_ggx(L, V, N, f0, specular_f90, max(roughness, 0.045));
         }
-        direct_diffuse += irradiance * diffuse_color * RECIPROCAL_PI;
+        if is_rect_area {
+          // RE_Direct_RectArea_Physical has neither the compensation nor the Fresnel weight.
+          direct_specular += lit * specular_brdf;
+          direct_diffuse += lit * diffuse_color * RECIPROCAL_PI;
+        } else {
+          direct_specular += lit * specular_brdf * multi_scattering_compensation;
+          // Light reflected by the dielectric interface does not reach the diffuse layer.
+          let dot_vh = saturate(dot(V, normalize(L + V)));
+          let fresnel = f_schlick(specular_color, specular_f90, dot_vh);
+          direct_diffuse += lit * diffuse_color * RECIPROCAL_PI * (vec3<f32>(1.0) - fresnel);
+        }
       } else if use_phong {
         // Three.js RE_Direct_BlinnPhong.
         let H = normalize(V + L);
@@ -191,7 +214,14 @@
       }
     }
 
-    // Three.js lights_fragment_maps and RE_IndirectSpecular_Physical with a PMREM (CubeUV) envMap.
+    // Three.js lights_fragment_maps: since r183 Lambert and Phong take the PMREM
+    // irradiance of the scene environment too (lights_fragment_end adds it).
+    if has_environment_irradiance {
+      indirect_irradiance += ibl_irradiance(N);
+    }
+    // Three.js r187 RE_IndirectSpecular_Physical with a PMREM envMap.
+    let sheen_max = max(max(sheen_color.r, sheen_color.g), sheen_color.b);
+    let dielectric_scattering = compute_multiscattering(dfg, specular_color, specular_f90);
     if has_ibl {
       let ibl_irradiance_value = ibl_irradiance(N);
       var radiance: vec3<f32>;
@@ -204,18 +234,41 @@
         let clearcoat_radiance = ibl_radiance(V, Ncc, clearcoat_roughness);
         clearcoat_specular_indirect += clearcoat_radiance * environment_brdf(Ncc, V, vec3<f32>(0.04), 1.0, clearcoat_roughness);
       }
+      let sheen_albedo = ibl_sheen_brdf(N, V, sheen_roughness);
       if has_sheen {
-        sheen_specular_indirect += ibl_irradiance_value * sheen_color * ibl_sheen_brdf(N, V, sheen_roughness);
+        sheen_specular_indirect += ibl_irradiance_value * sheen_color * sheen_albedo * RECIPROCAL_PI;
       }
-      let scattering = compute_multiscattering(N, V, f0, specular_f90, roughness);
-      let total_scattering = scattering.single + scattering.multi;
+      // Multiple scattering separately for the dielectric and the metal, mixed by metalness.
+      let metallic_scattering = compute_multiscattering(dfg, albedo, specular_f90);
+      let single_scattering = mix(dielectric_scattering.single, metallic_scattering.single, metallic);
+      let multi_scattering = mix(dielectric_scattering.multi, metallic_scattering.multi, metallic);
       let cosine_weighted_irradiance = ibl_irradiance_value * RECIPROCAL_PI;
-      let ibl_diffuse = diffuse_color * (1.0 - max(max(total_scattering.r, total_scattering.g), total_scattering.b));
-      indirect_specular += radiance * scattering.single + scattering.multi * cosine_weighted_irradiance;
-      indirect_diffuse += ibl_diffuse * cosine_weighted_irradiance;
+      let ibl_diffuse = diffuse_color * (vec3<f32>(1.0) - dielectric_scattering.single - dielectric_scattering.multi);
+      var ibl_specular = radiance * single_scattering + multi_scattering * cosine_weighted_irradiance;
+      var ibl_diffuse_light = ibl_diffuse * cosine_weighted_irradiance;
+      if has_sheen {
+        let sheen_energy = 1.0 - sheen_max * sheen_albedo;
+        ibl_specular *= sheen_energy;
+        ibl_diffuse_light *= sheen_energy;
+      }
+      indirect_specular += ibl_specular;
+      indirect_diffuse += ibl_diffuse_light;
     }
-    // Three.js RE_IndirectDiffuse: irradiance * BRDF_Lambert(diffuseColor).
-    indirect_diffuse += indirect_irradiance * diffuse_color * RECIPROCAL_PI;
+    if use_specular {
+      // Three.js r187 RE_IndirectDiffuse_Physical: the dielectric specular lobe keeps its
+      // energy from the diffuse layer, and sheen takes its share.
+      var physical_diffuse = indirect_irradiance * diffuse_color * RECIPROCAL_PI
+        * (vec3<f32>(1.0) - dielectric_scattering.single - dielectric_scattering.multi);
+      if has_sheen {
+        let sheen_albedo = ibl_sheen_brdf(N, V, sheen_roughness);
+        sheen_specular_indirect += indirect_irradiance * sheen_color * sheen_albedo * RECIPROCAL_PI;
+        physical_diffuse *= 1.0 - sheen_max * sheen_albedo;
+      }
+      indirect_diffuse += physical_diffuse;
+    } else {
+      // Three.js RE_IndirectDiffuse: irradiance * BRDF_Lambert(diffuseColor).
+      indirect_diffuse += indirect_irradiance * diffuse_color * RECIPROCAL_PI;
+    }
 
     // Three.js aomap_fragment.
     indirect_diffuse *= ao;
@@ -252,7 +305,7 @@
       ) * transmittance;
     }
     if has_ibl {
-      let environment_refraction = texture_cube_uv(rotate_environment_direction(refracted_dir), roughness) * uniforms.ibl_params.x * transmittance;
+      let environment_refraction = sample_pmrem(rotate_environment_direction(refracted_dir), roughness_to_mip(roughness)) * uniforms.ibl_params.x * transmittance;
       transmitted_light = mix(transmitted_light, environment_refraction, 0.35);
     }
     // Three.js transmission_fragment replaces only the diffuse part.
@@ -264,9 +317,8 @@
   var lo = total_diffuse + total_specular + uniforms.emissive.rgb * emissive_sample;
 
   if has_sheen {
-    // Three.js sheen energy compensation.
-    let sheen_energy_comp = 1.0 - 0.157 * max(max(sheen_color.r, sheen_color.g), sheen_color.b);
-    lo = lo * sheen_energy_comp + sheen_specular_direct + sheen_specular_indirect;
+    // Three.js r187: sheen energy compensation already happened per light and per term.
+    lo = lo + sheen_specular_direct + sheen_specular_indirect;
   }
   if has_clearcoat {
     let dot_nv_cc = saturate(dot(Ncc, V));

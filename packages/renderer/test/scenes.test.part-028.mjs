@@ -75,7 +75,6 @@ import { WireframeGeometry2 } from 'three/examples/jsm/lines/WireframeGeometry2.
 import { Line2 as WebGPULine2 } from 'three/examples/jsm/lines/webgpu/Line2.js'
 import { LineSegments2 as WebGPULineSegments2 } from 'three/examples/jsm/lines/webgpu/LineSegments2.js'
 import { Wireframe as WebGPUWireframe } from 'three/examples/jsm/lines/webgpu/Wireframe.js'
-import { TiledLighting } from 'three/examples/jsm/lighting/TiledLighting.js'
 import { LightProbeGenerator } from 'three/examples/jsm/lights/LightProbeGenerator.js'
 import { RectAreaLightTexturesLib } from 'three/examples/jsm/lights/RectAreaLightTexturesLib.js'
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js'
@@ -97,7 +96,6 @@ import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js'
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js'
 import { SVGLoader } from 'three/examples/jsm/loaders/SVGLoader.js'
 import { TGALoader } from 'three/examples/jsm/loaders/TGALoader.js'
-import { TTFLoader } from 'three/examples/jsm/loaders/TTFLoader.js'
 import { VTKLoader } from 'three/examples/jsm/loaders/VTKLoader.js'
 import { VRMLLoader } from 'three/examples/jsm/loaders/VRMLLoader.js'
 import { XYZLoader } from 'three/examples/jsm/loaders/XYZLoader.js'
@@ -319,7 +317,7 @@ test('examples NURBSUtils low-level samplers produce renderable geometry paths',
   }
 })
 
-test('examples geometry modifiers and BufferGeometryUtils render CPU-transformed geometry paths', () => {
+test('examples geometry modifiers and BufferGeometryUtils render CPU-transformed geometry paths', async () => {
   const edgeSourceGeometry = new THREE.BoxGeometry(0.48, 0.48, 0.48)
   const edgeGeometry = new EdgeSplitModifier().modify(edgeSourceGeometry, Math.PI / 6)
   const edgeMaterial = new THREE.MeshBasicMaterial({ color: 0xff4466, side: THREE.DoubleSide })
@@ -328,7 +326,8 @@ test('examples geometry modifiers and BufferGeometryUtils render CPU-transformed
   edgeMesh.rotation.set(0.45, 0.45, 0.1)
 
   const simplifySourceGeometry = new THREE.IcosahedronGeometry(0.48, 2)
-  const simplifyGeometry = new SimplifyModifier().modify(simplifySourceGeometry, 24)
+  // SimplifyModifier.modify() returns a promise since three r186.
+  const simplifyGeometry = await new SimplifyModifier().modify(simplifySourceGeometry, 24)
   simplifyGeometry.computeVertexNormals()
   const simplifyMaterial = new THREE.MeshBasicMaterial({ color: 0x55ff66, side: THREE.DoubleSide })
   const simplifyMesh = new THREE.Mesh(simplifyGeometry, simplifyMaterial)

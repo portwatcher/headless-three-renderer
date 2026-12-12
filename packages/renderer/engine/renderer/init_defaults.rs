@@ -224,7 +224,7 @@ pub(super) fn create_renderer_defaults(
 
     // Default IBL: 1x1 black cubemaps (no env map contribution)
     let default_ibl_bind_group =
-        create_default_ibl_bind_group(&device, &queue, &ibl_layout, &sampler);
+        create_default_ibl_bind_group(&device, &queue, &ibl_layout);
 
     // Default physical layers: layer 0 is neutral scalar/specular data, layer 1 is
     // the default +X anisotropy direction with full strength, and layer 2 is

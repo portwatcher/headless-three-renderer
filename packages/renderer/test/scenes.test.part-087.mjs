@@ -75,7 +75,6 @@ import { WireframeGeometry2 } from 'three/examples/jsm/lines/WireframeGeometry2.
 import { Line2 as WebGPULine2 } from 'three/examples/jsm/lines/webgpu/Line2.js'
 import { LineSegments2 as WebGPULineSegments2 } from 'three/examples/jsm/lines/webgpu/LineSegments2.js'
 import { Wireframe as WebGPUWireframe } from 'three/examples/jsm/lines/webgpu/Wireframe.js'
-import { TiledLighting } from 'three/examples/jsm/lighting/TiledLighting.js'
 import { LightProbeGenerator } from 'three/examples/jsm/lights/LightProbeGenerator.js'
 import { RectAreaLightTexturesLib } from 'three/examples/jsm/lights/RectAreaLightTexturesLib.js'
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js'
@@ -97,7 +96,6 @@ import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js'
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js'
 import { SVGLoader } from 'three/examples/jsm/loaders/SVGLoader.js'
 import { TGALoader } from 'three/examples/jsm/loaders/TGALoader.js'
-import { TTFLoader } from 'three/examples/jsm/loaders/TTFLoader.js'
 import { VTKLoader } from 'three/examples/jsm/loaders/VTKLoader.js'
 import { VRMLLoader } from 'three/examples/jsm/loaders/VRMLLoader.js'
 import { XYZLoader } from 'three/examples/jsm/loaders/XYZLoader.js'
@@ -457,10 +455,13 @@ test('metallicRoughness maps honor nearest and linear filters', () => {
     map.magFilter = filter
     map.minFilter = filter
 
+    // Since r181 a rough white metal reflects about as much as a white diffuse surface, so
+    // the metalness case uses a smooth surface lit 45 degrees off the view axis: the metal
+    // texel shows no highlight to the camera, the non-metal texel its diffuse light.
     const materialProps = {
       color: slot === 'roughnessMap' ? 0x000000 : 0xffffff,
       metalness: slot === 'roughnessMap' ? 0 : 1,
-      roughness: 1,
+      roughness: slot === 'roughnessMap' ? 1 : 0.1,
       [slot]: map,
     }
 
@@ -471,9 +472,9 @@ test('metallicRoughness maps honor nearest and linear filters', () => {
       new THREE.MeshStandardMaterial(materialProps),
     ))
 
-    // A dimmer light for the white metal keeps its BRDF_GGX highlight below saturation.
     const light = new THREE.DirectionalLight(0xffffff, slot === 'roughnessMap' ? 12 : 2)
-    light.position.set(0, 0, 3)
+    if (slot === 'roughnessMap') light.position.set(0, 0, 3)
+    else light.position.set(2.1, 0, 2.1)
     scene.add(light)
 
     const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 100)
@@ -494,7 +495,6 @@ test('metallicRoughness maps honor nearest and linear filters', () => {
 
   const nearestMetalness = renderWithFilter('metalnessMap', THREE.NearestFilter)
   const linearMetalness = renderWithFilter('metalnessMap', THREE.LinearFilter)
-  // Three.js r180: the rough metal texel renders 49, the blend with the diffuse texel 111.
   assert.ok(nearestMetalness < 70, `NearestFilter metalnessMap should choose the metallic texel (${nearestMetalness})`)
   assert.ok(linearMetalness > nearestMetalness + 40, `LinearFilter metalnessMap should blend in the non-metal texel (${linearMetalness} vs ${nearestMetalness})`)
 })

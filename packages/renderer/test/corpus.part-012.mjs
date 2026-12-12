@@ -111,8 +111,10 @@ export function avatarLikeCorpus() {
       const head = pixelAt(rgba, width, 48, 28)
       const body = pixelAt(rgba, width, 48, 54)
       const corner = pixelAt(rgba, width, 4, 4)
-      if (!(head.r > head.b + 20 && head.g > head.b + 5 && body.b > body.r + 45 && body.g > body.r + 20 && Math.abs(corner.r - 69) <= 1 && Math.abs(corner.g - 75) <= 1 && Math.abs(corner.b - 89) <= 1)) {
-        throw new Error(`avatar corpus should render warm head and blue toon body, got head=${JSON.stringify(head)} body=${JSON.stringify(body)} corner=${JSON.stringify(corner)}`)
+      // Since Three.js r183 the scene environment also lights the Phong head (irradiance),
+      // which turns its warm color neutral; it stays brighter and redder than the toon body.
+      if (!(head.r > body.r + 40 && head.r + 10 >= head.b && body.b > body.r + 45 && body.g > body.r + 20 && Math.abs(corner.r - 69) <= 1 && Math.abs(corner.g - 75) <= 1 && Math.abs(corner.b - 89) <= 1)) {
+        throw new Error(`avatar corpus should render a bright head and blue toon body, got head=${JSON.stringify(head)} body=${JSON.stringify(body)} corner=${JSON.stringify(corner)}`)
       }
     },
   }

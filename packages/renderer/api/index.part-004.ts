@@ -150,6 +150,54 @@ export class RendererNodesState {
     throw unsupportedNodeOperationError('Renderer.nodes.getForCompute', 'compute shader-node builder creation')
   }
 
+  // Three.js r187 Nodes builds shaders asynchronously from a queue; this renderer builds none.
+  _buildInProgress = false
+  readonly _buildQueue: unknown[] = []
+
+  getForRenderAsync(): never {
+    throw unsupportedNodeOperationError('Renderer.nodes.getForRenderAsync', 'render-object shader-node builder creation')
+  }
+
+  getForRenderDeferred(): never {
+    throw unsupportedNodeOperationError('Renderer.nodes.getForRenderDeferred', 'render-object shader-node builder creation')
+  }
+
+  getForComputeAsync(): never {
+    throw unsupportedNodeOperationError('Renderer.nodes.getForComputeAsync', 'compute shader-node builder creation')
+  }
+
+  _createNodeBuilder(): never {
+    throw unsupportedNodeOperationError('Renderer.nodes._createNodeBuilder', 'shader-node builder creation')
+  }
+
+  _processBuildQueue(): never {
+    throw unsupportedNodeOperationError('Renderer.nodes._processBuildQueue', 'queued shader-node builds')
+  }
+
+  _reportBuildError(): never {
+    throw unsupportedNodeOperationError('Renderer.nodes._reportBuildError', 'queued shader-node builds')
+  }
+
+  getCustomProgramCacheKey(): never {
+    throw unsupportedNodeOperationError('Renderer.nodes.getCustomProgramCacheKey', 'node program cache keys')
+  }
+
+  getNodeFrameForCompute(): never {
+    throw unsupportedNodeOperationError('Renderer.nodes.getNodeFrameForCompute', 'compute node frames')
+  }
+
+  setOutputLayerIndex(): never {
+    throw unsupportedNodeOperationError('Renderer.nodes.setOutputLayerIndex', 'array render-target output layers')
+  }
+
+  updateBeforeForCompute(): never {
+    throw unsupportedNodeOperationError('Renderer.nodes.updateBeforeForCompute', 'compute node updates')
+  }
+
+  updateAfterForCompute(): never {
+    throw unsupportedNodeOperationError('Renderer.nodes.updateAfterForCompute', 'compute node updates')
+  }
+
   _createNodeBuilderState(_nodeBuilder: unknown): never {
     throw unsupportedNodeOperationError('Renderer.nodes._createNodeBuilderState', 'shader-node builder state creation')
   }
@@ -416,6 +464,42 @@ export class RendererLightingNodeState {
 export class RendererLightingState {
   readonly weakMap = new WeakMap<object, WeakMap<object, unknown>>()
   readonly defaultLightsNode = new RendererLightingNodeState()
+
+  // Three.js r187 Lighting: one lights node per scene, saved across nested renders.
+  enabled = true
+  readonly _cache: unknown[][] = []
+  readonly _lightsNodeMap = new WeakMap<object, RendererLightingNodeState>()
+  readonly _tracked = new Set<RendererLightingNodeState>()
+  // Three.js drops collected nodes with a FinalizationRegistry; these nodes hold no GPU data.
+  readonly _registry: null = null
+
+  _track(node: RendererLightingNodeState): void {
+    this._tracked.add(node)
+  }
+
+  private sceneLightsNode(scene: unknown): RendererLightingNodeState {
+    assertWeakMapKey(scene, 'Renderer.lighting scene')
+    let node = this._lightsNodeMap.get(scene as object)
+    if (node === undefined) {
+      node = this.createNode()
+      this._lightsNodeMap.set(scene as object, node)
+      this._track(node)
+    }
+    return node
+  }
+
+  beginRender(scene: unknown): void {
+    this._cache.push(this.sceneLightsNode(scene).getLights())
+  }
+
+  finishRender(scene: unknown): void {
+    this.sceneLightsNode(scene).setLights(this._cache.pop() ?? [])
+  }
+
+  dispose(): void {
+    this._tracked.clear()
+    this._cache.length = 0
+  }
 
   createNode(lights: unknown[] = []): RendererLightingNodeState {
     return new RendererLightingNodeState(lights)

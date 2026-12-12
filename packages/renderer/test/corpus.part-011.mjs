@@ -92,7 +92,7 @@ export function cubeBackgroundOptionRotationCorpus() {
 export function cubeUvBackgroundTextureCorpus() {
   const scene = new THREE.Scene()
   scene.background = coloredCubeBackgroundTexture()
-  scene.background.mapping = THREE.CubeUVReflectionMapping
+  scene.background.mapping = (THREE.CubeUVReflectionMapping ?? 306)
   scene.background.magFilter = THREE.NearestFilter
   scene.background.minFilter = THREE.NearestFilter
   scene.backgroundRotation = new THREE.Euler(0, Math.PI, 0)
@@ -128,6 +128,9 @@ export function packedCubeUvBackgroundTextureCorpus() {
     options: { width: CORPUS_RENDER_SIZE, height: CORPUS_RENDER_SIZE, format: 'rgba', toneMapping: THREE.NoToneMapping },
     background: [0, 0, 0],
     minNonBackgroundRatio: 0.95,
+    // Packed CubeUV atlases are the PMREM format of three r180; r187 removed the
+    // mapping, so its WebGLRenderer cannot be the reference for this r180 input.
+    browserReference: false,
     validate(rgba, { width }) {
       const center = meanRegion(rgba, width, 32, 32, 64, 64)
       if (!(center.g > center.r + 100 && center.g > center.b + 40)) {

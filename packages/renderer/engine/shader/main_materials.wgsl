@@ -433,6 +433,7 @@ fn pack_depth_to_rg(v: f32) -> vec2<f32> {
 
 @fragment
 fn fs_main(input: VertexOutput, @builtin(front_facing) front_facing: bool) -> @location(0) vec4<f32> {
+  shadow_frag_coord = vec2<f32>(input.position.x, uniforms.render_params.w - input.position.y);
   var clip_opacity = 1.0;
   if uniforms.output_params.z > 0.5 {
     clip_opacity = clipping_plane_alpha_coverage(input.world_pos);
@@ -631,8 +632,8 @@ fn fs_main(input: VertexOutput, @builtin(front_facing) front_facing: bool) -> @l
   let mr_channels = u32(uniforms.surface_params.w + 0.5);
   let metallic = uniforms.metallic * select(1.0, mr_sample.b, (mr_channels & 2u) != 0u);
   let roughness_map_factor = select(1.0, mr_sample.g, (mr_channels & 1u) != 0u);
-  // Three.js: max(roughnessFactor, 0.0525) + geometryRoughness, at most 1.
-  let roughness = min(max(uniforms.roughness * roughness_map_factor, 0.0525) + geometry_roughness, 1.0);
+  // Three.js r187: max(roughnessFactor, 0.045) + geometryRoughness, at most 1.
+  let roughness = min(max(uniforms.roughness * roughness_map_factor, 0.045) + geometry_roughness, 1.0);
   let clearcoat_sample = textureSample(t_physical_layers, s_physical_layers_map, transform_clearcoat_map_uv(uv, uv2), 0).r;
   let clearcoat_roughness_sample = textureSample(t_physical_layers, s_physical_layers_map, transform_clearcoat_roughness_map_uv(uv, uv2), 0).g;
   let transmission_sample = textureSample(t_physical_layers, s_physical_layers_map, transform_transmission_map_uv(uv, uv2), 0).b;
@@ -645,9 +646,9 @@ fn fs_main(input: VertexOutput, @builtin(front_facing) front_facing: bool) -> @l
   let iridescence_sample = textureSample(t_physical_layers, s_physical_layers_map, transform_iridescence_map_uv(uv, uv2), 2).r;
   let iridescence_thickness_sample = textureSample(t_physical_layers, s_physical_layers_map, transform_iridescence_thickness_map_uv(uv, uv2), 2).g;
   let clearcoat = clamp(uniforms.physical_params1.x * clearcoat_sample, 0.0, 1.0);
-  let clearcoat_roughness = min(max(uniforms.physical_params1.y * clearcoat_roughness_sample, 0.0525) + geometry_roughness, 1.0);
+  let clearcoat_roughness = min(max(uniforms.physical_params1.y * clearcoat_roughness_sample, 0.045) + geometry_roughness, 1.0);
   let transmission = clamp(uniforms.physical_params1.z * transmission_sample, 0.0, 1.0);
   let ior = clamp(uniforms.physical_params1.w, 1.0, 2.333);
   let sheen_color = clamp(uniforms.physical_params2.rgb * sheen_color_sample, vec3<f32>(0.0), vec3<f32>(1.0));
-  // Three.js clamps the factor to [0.07, 1] before the sheen roughness map multiplies it.
-  let sheen_roughness = clamp(uniforms.physical_params2.w, 0.07, 1.0) * sheen_roughness_sample;
+  // Three.js clamps the factor to [0.0001, 1] before the sheen roughness map multiplies it.
+  let sheen_roughness = clamp(uniforms.physical_params2.w, 0.0001, 1.0) * sheen_roughness_sample;

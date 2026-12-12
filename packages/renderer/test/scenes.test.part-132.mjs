@@ -75,7 +75,6 @@ import { WireframeGeometry2 } from 'three/examples/jsm/lines/WireframeGeometry2.
 import { Line2 as WebGPULine2 } from 'three/examples/jsm/lines/webgpu/Line2.js'
 import { LineSegments2 as WebGPULineSegments2 } from 'three/examples/jsm/lines/webgpu/LineSegments2.js'
 import { Wireframe as WebGPUWireframe } from 'three/examples/jsm/lines/webgpu/Wireframe.js'
-import { TiledLighting } from 'three/examples/jsm/lighting/TiledLighting.js'
 import { LightProbeGenerator } from 'three/examples/jsm/lights/LightProbeGenerator.js'
 import { RectAreaLightTexturesLib } from 'three/examples/jsm/lights/RectAreaLightTexturesLib.js'
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js'
@@ -97,7 +96,6 @@ import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js'
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js'
 import { SVGLoader } from 'three/examples/jsm/loaders/SVGLoader.js'
 import { TGALoader } from 'three/examples/jsm/loaders/TGALoader.js'
-import { TTFLoader } from 'three/examples/jsm/loaders/TTFLoader.js'
 import { VTKLoader } from 'three/examples/jsm/loaders/VTKLoader.js'
 import { VRMLLoader } from 'three/examples/jsm/loaders/VRMLLoader.js'
 import { XYZLoader } from 'three/examples/jsm/loaders/XYZLoader.js'
@@ -367,7 +365,7 @@ test('cube environment and reflection probe colorSpace controls IBL decode', () 
 test('unsupported environment and reflection probe mappings fail clearly', () => {
   const cases = [
     ['malformed 2D CubeUV scene environment', (scene) => {
-      scene.environment = Object.assign(makeEnvironmentTexture(), { mapping: THREE.CubeUVReflectionMapping })
+      scene.environment = Object.assign(makeEnvironmentTexture(), { mapping: (THREE.CubeUVReflectionMapping ?? 306) })
     }, /scene\.environment packed PMREM\/CubeUV image height must be divisible by 4|scene\.environment packed PMREM\/CubeUV image must use Three\.js' 3-column by 4-row layout/i],
     ['refraction scene environment', (scene) => {
       scene.environment = Object.assign(makeEnvironmentTexture(), { mapping: THREE.EquirectangularRefractionMapping })
@@ -375,7 +373,7 @@ test('unsupported environment and reflection probe mappings fail clearly', () =>
     ['malformed 2D CubeUV reflection probe', (scene) => {
       scene.userData.headlessThreeRenderer = {
         reflectionProbe: {
-          texture: Object.assign(makeEnvironmentTexture(), { mapping: THREE.CubeUVReflectionMapping }),
+          texture: Object.assign(makeEnvironmentTexture(), { mapping: (THREE.CubeUVReflectionMapping ?? 306) }),
         },
       }
     }, /reflectionProbe\.texture packed PMREM\/CubeUV image height must be divisible by 4|reflectionProbe\.texture packed PMREM\/CubeUV image must use Three\.js' 3-column by 4-row layout/i],

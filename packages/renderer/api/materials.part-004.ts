@@ -11,7 +11,12 @@ export function materialScalarFeatureSignature(
   material: ThreeMaterialLike,
   context: MaterialExtractionContext,
 ): MaterialScalarFeatureSignature {
-  const iridescenceThicknessRange = material.iridescenceThicknessRange as ArrayLike<unknown> | undefined
+  const values = material as Record<string, unknown>
+  // three r187 warns when iridescenceThicknessRange is read; read its replacements there.
+  const hasThicknessBounds = 'iridescenceThicknessMinimum' in values || 'iridescenceThicknessMaximum' in values
+  const iridescenceThicknessRange = hasThicknessBounds
+    ? [values.iridescenceThicknessMinimum, values.iridescenceThicknessMaximum]
+    : material.iridescenceThicknessRange as ArrayLike<unknown> | undefined
   const hintInfo = material.isMeshDistanceMaterial ? materialHintSignatureInfo(material.userData) : []
   return {
     values: [

@@ -19,6 +19,7 @@ import './index.part-018'
 import './index.part-019'
 import './index.part-020'
 import './index.part-021'
+import './renderer-surface-r187'
 export { Renderer } from './index.part-008'
 export { GpuFrameLease, GpuFramePool, GpuMediaFrameLease } from './gpu-output'
 export type {

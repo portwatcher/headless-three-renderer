@@ -277,7 +277,7 @@ export function cubeUvGreenCubeTexture() {
     [0, 255, 0],
     [0, 255, 0],
   ])
-  texture.mapping = THREE.CubeUVReflectionMapping
+  texture.mapping = (THREE.CubeUVReflectionMapping ?? 306)
   return texture
 }
 
@@ -301,7 +301,7 @@ export function packedCubeUvTexture(faceColors, faceSize = 16) {
     }
   }
   const texture = new THREE.DataTexture(data, width, height, THREE.RGBAFormat)
-  texture.mapping = THREE.CubeUVReflectionMapping
+  texture.mapping = (THREE.CubeUVReflectionMapping ?? 306)
   texture.needsUpdate = true
   return texture
 }

@@ -8,6 +8,7 @@ use glam::Mat4;
 use wgpu::util::DeviceExt;
 
 use crate::ibl::IblMaps;
+use pmrem_gpu::{cube_view as pmrem_cube_view, generate_pmrem, pmrem_sampler};
 use crate::lights::{GpuLight, MAX_LIGHTS};
 use crate::mesh::{
     BlendEquation, BlendFactor, BlendMode, CustomBlendState, MAX_CLIPPING_PLANES, MeshSide,
@@ -315,9 +316,7 @@ struct BackgroundBindGroupKey {
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
 struct IblBindGroupKey {
     env_cube_size: u32,
-    cube_uv_width: u32,
-    cube_uv_height: u32,
-    cube_uv_max_mip: u32,
+    pmrem_cube_size: u32,
     content_key: u64,
 }
 
@@ -525,9 +524,7 @@ impl IblBindGroupKey {
     fn from_maps(ibl: &IblMaps) -> Self {
         Self {
             env_cube_size: ibl.env_cube_size,
-            cube_uv_width: ibl.cube_uv_width,
-            cube_uv_height: ibl.cube_uv_height,
-            cube_uv_max_mip: f32_key(ibl.cube_uv_max_mip),
+            pmrem_cube_size: ibl.pmrem.as_ref().map_or(0, |source| source.cube_size),
             content_key: ibl.content_key,
         }
     }
@@ -760,6 +757,7 @@ mod helpers_03;
 mod init_defaults;
 mod init_layouts;
 mod init_pipelines;
+mod pmrem_gpu;
 mod methods_01;
 mod methods_02;
 mod methods_03;

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "generator": "@headless-three/renderer/test/browser-reference",
   "renderer": "THREE.WebGLRenderer",
-  "threeRevision": "183",
+  "threeRevision": "187",
   "toneMapping": 0,
   "toneMappingExposure": 1,
   "fixtures": [
@@ -93,13 +93,6 @@
     {
       "file": "cube-background-option-rotation.png",
       "name": "cube-background-option-rotation",
-      "width": 96,
-      "height": 96,
-      "outputColorSpace": "srgb"
-    },
-    {
-      "file": "packed-cubeuv-background-texture.png",
-      "name": "packed-cubeuv-background-texture",
       "width": 96,
       "height": 96,
       "outputColorSpace": "srgb"

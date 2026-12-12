@@ -1,8 +1,7 @@
 // Regenerates test/parity-references.json: renders test/parity-cases.mjs with Three.js
 // WebGLRenderer in Chrome and records the sample pixels. The native lighting model follows
-// Three.js r180, so the references need a three@0.180 package (r181+ changed PBR lighting):
-//   npm install --prefix <dir> three@0.180.0
-//   node test/browser-reference/generate-parity.mjs --browser-executable <chrome> --three <dir>/node_modules/three
+// Three.js r187, the package's three dev dependency (pass --three for another package dir):
+//   node test/browser-reference/generate-parity.mjs --browser-executable <chrome>
 // Options: --three-vrm <@pixiv/three-vrm package dir>, --swiftshader, --output <json>,
 // --check <json> (compare with a reference file instead of writing), --any-revision.
 import { createReadStream, existsSync, realpathSync } from 'node:fs'
@@ -14,7 +13,7 @@ import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { connectChromeDevTools, findFreePort, waitForChromeDevToolsUrl, waitForProcessExit } from './chrome-devtools.mjs'
 
-const REFERENCE_REVISION = '180'
+const REFERENCE_REVISION = '187'
 const repoRoot = fileURLToPath(new URL('../../../../', import.meta.url))
 const packageRoot = fileURLToPath(new URL('../../', import.meta.url))
 const options = parseOptions(process.argv.slice(2))
@@ -118,7 +117,8 @@ async function renderInChrome(url) {
     cdp?.close()
     browser.kill('SIGTERM')
     await waitForProcessExit(browser)
-    await rm(userDataDir, { recursive: true, force: true })
+    // Chrome may still write to its profile for a moment after it exits.
+    await rm(userDataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
   }
 }
 

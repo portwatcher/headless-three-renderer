@@ -351,6 +351,12 @@ export class Renderer {
     return this.compile(scene, camera, targetScene)
   }
 
+  // Three.js r184+ WebGLRenderer runs node materials through a handler; this renderer has none
+  // (three's WebGPURenderer runs on @headless-three/renderer/webgpu).
+  setNodesHandler(_nodesHandler: unknown): never {
+    throw new Error('Renderer.setNodesHandler is not supported by @headless-three/renderer. Use three/webgpu with @headless-three/renderer/webgpu for node materials.')
+  }
+
   setEffects(effects: readonly unknown[] | null = null): void {
     assertEffectsArrayOrNull(effects, 'Renderer.setEffects effects')
   }

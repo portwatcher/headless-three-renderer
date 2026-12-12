@@ -329,25 +329,22 @@ pub(super) fn create_default_ibl_bind_group(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     layout: &wgpu::BindGroupLayout,
-    sampler: &wgpu::Sampler,
 ) -> wgpu::BindGroup {
-    // Black 1x1 environment cube and CubeUV atlas for meshes without image-based lighting.
+    // Black 1x1 environment cube and PMREM for meshes without image-based lighting.
     let black = [0u8; 8];
     let env_cube = create_rgba16f_cubemap(device, queue, 1, &[&black[..]; 6]);
     let env_cube_view = env_cube.create_view(&wgpu::TextureViewDescriptor {
         dimension: Some(wgpu::TextureViewDimension::Cube),
         ..Default::default()
     });
-    let cube_uv = create_rgba16f_texture(device, queue, "default cube uv atlas", 1, 1, &black);
-    let cube_uv_view = cube_uv.create_view(&wgpu::TextureViewDescriptor::default());
-    create_ibl_bind_group_from_views(device, layout, sampler, &env_cube_view, &cube_uv_view)
+    let pmrem = create_rgba16f_cubemap(device, queue, 1, &[&black[..]; 6]);
+    create_ibl_bind_group_from_views(device, layout, &env_cube_view, &pmrem_cube_view(&pmrem))
 }
 
 pub(super) fn create_ibl_bind_group(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     layout: &wgpu::BindGroupLayout,
-    sampler: &wgpu::Sampler,
     ibl: &IblMaps,
 ) -> wgpu::BindGroup {
     let faces = ibl
@@ -360,25 +357,21 @@ pub(super) fn create_ibl_bind_group(
         dimension: Some(wgpu::TextureViewDimension::Cube),
         ..Default::default()
     });
-    let cube_uv = create_rgba16f_texture(
-        device,
-        queue,
-        "pmrem cube uv atlas",
-        ibl.cube_uv_width,
-        ibl.cube_uv_height,
-        &ibl.cube_uv,
-    );
-    let cube_uv_view = cube_uv.create_view(&wgpu::TextureViewDescriptor::default());
-    create_ibl_bind_group_from_views(device, layout, sampler, &env_cube_view, &cube_uv_view)
+    let black = [0u8; 8];
+    let pmrem = match ibl.pmrem.as_ref() {
+        Some(source) => generate_pmrem(device, queue, source),
+        None => create_rgba16f_cubemap(device, queue, 1, &[&black[..]; 6]),
+    };
+    create_ibl_bind_group_from_views(device, layout, &env_cube_view, &pmrem_cube_view(&pmrem))
 }
 
 fn create_ibl_bind_group_from_views(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
-    sampler: &wgpu::Sampler,
     env_cube_view: &wgpu::TextureView,
-    cube_uv_view: &wgpu::TextureView,
+    pmrem_view: &wgpu::TextureView,
 ) -> wgpu::BindGroup {
+    let sampler = pmrem_sampler(device);
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("ibl bind group"),
         layout,
@@ -389,55 +382,14 @@ fn create_ibl_bind_group_from_views(
             },
             wgpu::BindGroupEntry {
                 binding: 1,
-                resource: wgpu::BindingResource::TextureView(cube_uv_view),
+                resource: wgpu::BindingResource::TextureView(pmrem_view),
             },
             wgpu::BindGroupEntry {
                 binding: 2,
-                resource: wgpu::BindingResource::Sampler(sampler),
+                resource: wgpu::BindingResource::Sampler(&sampler),
             },
         ],
     })
-}
-
-fn create_rgba16f_texture(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    label: &'static str,
-    width: u32,
-    height: u32,
-    bytes: &[u8],
-) -> wgpu::Texture {
-    let size = wgpu::Extent3d {
-        width,
-        height,
-        depth_or_array_layers: 1,
-    };
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some(label),
-        size,
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba16Float,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    });
-    queue.write_texture(
-        wgpu::TexelCopyTextureInfo {
-            texture: &texture,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        bytes,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(8 * width),
-            rows_per_image: Some(height),
-        },
-        size,
-    );
-    texture
 }
 
 pub(super) fn create_rgba16f_cubemap(
