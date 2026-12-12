@@ -1,6 +1,6 @@
 // Parity of @headless-three/renderer/webgpu against the Dawn oracle (and optionally
 // a directory of Chrome WebGPU frames with the same file names).
-// node scripts/parity-report.mjs [--pr=1,2] [--chrome=dir] [--json=out.json]
+// node scripts/parity-report.mjs [--three=r187|r180] [--pr=1,2] [--chrome=dir] [--json=out.json]
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -14,7 +14,7 @@ const pr = flags.pr ?? '1,2'
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'webgpu-parity-'))
 const dirs = { ours: path.join(tmp, 'ours'), dawn: path.join(tmp, 'dawn') }
 for (const env of ['ours', 'dawn']) {
-  execFileSync(process.execPath, [path.join(root, 'scripts/render-all.mjs'), `--env=${env}`, `--out=${dirs[env]}`, `--pr=${pr}`], { stdio: 'inherit' })
+  execFileSync(process.execPath, [path.join(root, 'scripts/render-all.mjs'), `--env=${env}`, `--out=${dirs[env]}`, `--three=${flags.three ?? 'r187'}`, `--pr=${pr}`], { stdio: 'inherit' })
 }
 const rows = []
 for (const file of fs.readdirSync(dirs.ours).filter((f) => f.endsWith('.png')).sort()) {

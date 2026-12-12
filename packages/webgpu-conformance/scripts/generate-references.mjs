@@ -1,6 +1,7 @@
-// Regenerates references/*.png with the Dawn oracle (npm `webgpu`). Each case is
-// rendered twice in separate processes; the references are written only when both
-// runs agree pixel for pixel.
+// Regenerates references/<release>/*.png with the Dawn oracle (npm `webgpu`).
+// node scripts/generate-references.mjs [--three=r187|r180]
+// Each case is rendered twice in separate processes; the references are written
+// only when both runs agree pixel for pixel.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -9,10 +10,11 @@ import { fileURLToPath } from 'node:url'
 import { compareFrames, readPng } from '../lib/compare.mjs'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
-const references = path.join(root, 'references')
+const release = (process.argv.slice(2).find((a) => a.startsWith('--three=')) ?? '--three=r187').slice('--three='.length)
+const references = path.join(root, 'references', release)
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'webgpu-references-'))
 const render = (out, pr, scenes) =>
-  execFileSync(process.execPath, [path.join(root, 'scripts/render-all.mjs'), '--env=dawn', `--out=${out}`, `--pr=${pr}`, ...scenes], { stdio: 'inherit' })
+  execFileSync(process.execPath, [path.join(root, 'scripts/render-all.mjs'), '--env=dawn', `--out=${out}`, `--three=${release}`, `--pr=${pr}`, ...scenes], { stdio: 'inherit' })
 const cases = [['1', []], ['2', ['f-vrm-mtoon']]]
 for (let attempt = 1; attempt <= 3; attempt++) {
   const runs = [path.join(tmp, `a${attempt}`), path.join(tmp, `b${attempt}`)]

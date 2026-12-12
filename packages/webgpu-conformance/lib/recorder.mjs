@@ -79,7 +79,9 @@ export class SurfaceRecorder {
     if (this.targets.has(value)) return this.targets.get(value)
     if (depth > 8 || ArrayBuffer.isView(value) || value instanceof ArrayBuffer) return value
     if (Array.isArray(value)) return value.map((item) => this.unwrap(item, depth + 1))
-    if (value.constructor && value.constructor !== Object) return value
+    // three r187 builds descriptors as classes (GPURenderPassDescriptor, ...): copy
+    // those as well, so that no proxy reaches the native implementation.
+    if (value.constructor && value.constructor !== Object && !/^GPU/.test(value.constructor.name)) return value
     const out = {}
     for (const key of Object.keys(value)) out[key] = this.unwrap(value[key], depth + 1)
     return out
