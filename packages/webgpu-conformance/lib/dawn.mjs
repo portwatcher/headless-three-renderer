@@ -1,7 +1,6 @@
 // The oracle: three's WebGPURenderer on Dawn (npm `webgpu`, a dev dependency), with
 // a JavaScript headless canvas. dawn.node has no DOM image sources, so
 // copyExternalImageToTexture is lowered to writeTexture here, as in our native path.
-import { create, globals } from 'webgpu'
 import { decodeImage } from '@headless-three/renderer/native.js'
 import { SurfaceRecorder } from './recorder.mjs'
 
@@ -76,7 +75,23 @@ class OracleCanvas {
   setAttribute() {}
 }
 
-export function install({ record = false } = {}) {
+// Dawn's prebuilt binaries (npm `webgpu` 0.6.2) need macOS 26.0+, or glibc 2.34+
+// and GCC 12's libstdc++ on Linux x64/arm64, or Windows x64/arm64.
+async function loadDawn() {
+  try {
+    return await import('webgpu')
+  } catch (error) {
+    throw new Error(
+      `The Dawn oracle (npm \`webgpu\`) cannot load on ${process.platform}-${process.arch}: ${error.message}. ` +
+        'Its prebuilt binaries need macOS 26.0 or later, Linux with glibc 2.34 or later, or Windows. ' +
+        'Render the references on such a host.',
+      { cause: error },
+    )
+  }
+}
+
+export async function install({ record = false } = {}) {
+  const { create, globals } = await loadDawn()
   Object.assign(globalThis, globals)
   recorder = record ? new SurfaceRecorder() : null
   const gpu = create([])

@@ -13,7 +13,7 @@ const env = await import(`../lib/${flags.env ?? 'ours'}.mjs`)
 const out = path.resolve(flags.out ?? `out/${env.name}`)
 const ratios = (flags.pr ?? '1').split(',').map(Number)
 fs.mkdirSync(out, { recursive: true })
-env.install({ record: flags.record !== undefined })
+await env.install({ record: flags.record !== undefined })
 const three = await loadThree()
 const results = {}
 for (const sceneName of scenes.length ? scenes : SCENES) {
