@@ -1,6 +1,6 @@
 # Release Notes
 
-## 0.6.0 (unreleased)
+## 0.6.0
 
 This release follows Three.js r187 (the current release) instead of r180 and adds
 `@headless-three/renderer/webgpu`, which runs three's own `WebGPURenderer` in Node.js.
