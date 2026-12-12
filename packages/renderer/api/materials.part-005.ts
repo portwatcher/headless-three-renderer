@@ -149,6 +149,20 @@ export function materialRangePair(value: unknown, label: string): [number, numbe
   ]
 }
 
+// The iridescence thickness range: three r187 stores iridescenceThicknessMinimum/Maximum and
+// warns when the deprecated iridescenceThicknessRange is read, so the pair is read only from
+// older materials.
+export function materialIridescenceThicknessRange(material: ThreeMaterialLike): [number, number] | undefined {
+  const values = material as Record<string, unknown>
+  if ('iridescenceThicknessMinimum' in values || 'iridescenceThicknessMaximum' in values) {
+    return [
+      requiredFiniteNumber(values.iridescenceThicknessMinimum, 'material.iridescenceThicknessMinimum'),
+      requiredFiniteNumber(values.iridescenceThicknessMaximum, 'material.iridescenceThicknessMaximum'),
+    ]
+  }
+  return materialRangePair(material.iridescenceThicknessRange, 'material.iridescenceThicknessRange')
+}
+
 export function finiteNumberOrDefault(value: unknown, label: string, fallback: number): number {
   return optionalFiniteNumber(value, label) ?? fallback
 }

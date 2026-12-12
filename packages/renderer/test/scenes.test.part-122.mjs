@@ -75,7 +75,6 @@ import { WireframeGeometry2 } from 'three/examples/jsm/lines/WireframeGeometry2.
 import { Line2 as WebGPULine2 } from 'three/examples/jsm/lines/webgpu/Line2.js'
 import { LineSegments2 as WebGPULineSegments2 } from 'three/examples/jsm/lines/webgpu/LineSegments2.js'
 import { Wireframe as WebGPUWireframe } from 'three/examples/jsm/lines/webgpu/Wireframe.js'
-import { TiledLighting } from 'three/examples/jsm/lighting/TiledLighting.js'
 import { LightProbeGenerator } from 'three/examples/jsm/lights/LightProbeGenerator.js'
 import { RectAreaLightTexturesLib } from 'three/examples/jsm/lights/RectAreaLightTexturesLib.js'
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js'
@@ -97,7 +96,6 @@ import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js'
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js'
 import { SVGLoader } from 'three/examples/jsm/loaders/SVGLoader.js'
 import { TGALoader } from 'three/examples/jsm/loaders/TGALoader.js'
-import { TTFLoader } from 'three/examples/jsm/loaders/TTFLoader.js'
 import { VTKLoader } from 'three/examples/jsm/loaders/VTKLoader.js'
 import { VRMLLoader } from 'three/examples/jsm/loaders/VRMLLoader.js'
 import { XYZLoader } from 'three/examples/jsm/loaders/XYZLoader.js'
@@ -317,7 +315,8 @@ test('Three.js scene graph exporters serialize renderer-visible geometry', async
     assert.match(ply, /^ply\nformat ascii 1\.0/m)
     assert.match(ply, /^element vertex 4$/m)
     assert.match(ply, /^element face 2$/m)
-    assert.match(ply, /^property uchar red$/m)
+    // PLYExporter writes uchar colors up to r184 and the color attribute's type (float here) since r185.
+    assert.match(ply, /^property (uchar|float) red$/m)
     assert.match(ply, /^3 0 2 1$/m)
 
     const previousFileReader = globalThis.FileReader
@@ -386,13 +385,18 @@ test('Three.js scene graph exporters serialize renderer-visible geometry', async
   }
 })
 
-test('DRACOExporter external encoder requirement fails clearly', () => {
+test('DRACOExporter external encoder requirement fails clearly', async () => {
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial())
 
   try {
-    assert.throws(
-      () => new DRACOExporter().parse(mesh),
-      /required the draco_encoder to work|DracoEncoderModule is not defined/i,
+    // three r187 replaced parse() with parseAsync().
+    const exporter = new DRACOExporter()
+    const exported = typeof exporter.parseAsync === 'function'
+      ? exporter.parseAsync(mesh)
+      : Promise.resolve().then(() => exporter.parse(mesh))
+    await assert.rejects(
+      exported,
+      /required the draco_encoder to work|DracoEncoderModule is not defined|draco/i,
     )
   } finally {
     mesh.geometry.dispose()

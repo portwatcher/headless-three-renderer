@@ -402,12 +402,15 @@ test('committed Khronos glTF Sample Assets LightVisibility fixture applies KHR_n
   gltf.scene.updateMatrixWorld(true)
   camera.updateMatrixWorld(true)
 
+  // Without tone mapping: ACES mixes channels, so the bright green of the rough metal panels
+  // (r187 multi-scattering compensation) would read as some red.
   const rgba = new Renderer().render(gltf.scene, camera, {
     width: 96,
     height: 96,
     format: 'rgba',
     background: [0, 0, 0],
     outputColorSpace: THREE.LinearSRGBColorSpace,
+    toneMapping: THREE.NoToneMapping,
   })
 
   assert.ok(nonBackgroundRatio(rgba, [0, 0, 0], 3) > 0.3, 'LightVisibility should render visible green and blue spot-light contribution')

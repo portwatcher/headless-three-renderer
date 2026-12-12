@@ -53,9 +53,12 @@ export class RendererRenderList {
   readonly lightsArray: unknown[] = []
   readonly lightsNode: RendererLightingNodeState
   occlusionQueryCount = 0
+  // Three.js r187 RenderList: its lighting, the frame it was last used, and occlusion state.
+  frameId = -1
+  _lastOcclusionObject: unknown = null
 
   constructor(
-    lighting: RendererLightingState | null = null,
+    readonly lighting: RendererLightingState | null = null,
     readonly scene: unknown = null,
     readonly camera: unknown = null,
   ) {
@@ -66,6 +69,18 @@ export class RendererRenderList {
 
   init(): void {
     this.begin()
+  }
+
+  // Three.js r187: drops the references of a list that is no longer used.
+  clear(): void {
+    this.renderItems.length = 0
+    this.renderItemsIndex = 0
+    this.opaque.length = 0
+    this.transmissive.length = 0
+    this.transparentDoublePass.length = 0
+    this.transparent.length = 0
+    this.bundles.length = 0
+    this._lastOcclusionObject = null
   }
 
   begin(): this {
@@ -291,9 +306,26 @@ export class RendererRenderListsState {
     return list
   }
 
+  // Three.js r187 RenderLists clears lists unused for more than 10 frames.
+  _frameId = -1
+  readonly _activeLists = new Set<RendererRenderList>()
+
+  update(frameId: number): void {
+    if (frameId === this._frameId) return
+    this._frameId = frameId
+    for (const list of this._activeLists) {
+      const listFrame = (list as { frameId?: number }).frameId ?? frameId
+      if (frameId - listFrame > 10) {
+        list.clear()
+        this._activeLists.delete(list)
+      }
+    }
+  }
+
   dispose(): void {
     this.depthLists = new WeakMap()
     this.lists.clear()
+    this._activeLists.clear()
   }
 }
 

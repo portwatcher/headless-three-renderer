@@ -1,11 +1,9 @@
-// Image-based lighting and specular BRDF terms ported from Three.js r180 (MIT):
-// bsdfs, lights_physical_pars_fragment, envmap_physical_pars_fragment, and
-// cube_uv_reflection_fragment. The CubeUV atlas comes from the CPU port of PMREMGenerator.
+// Image-based lighting and specular BRDF terms ported from Three.js r187 (MIT):
+// bsdfs, lights_physical_pars_fragment, and envmap_physical_pars_fragment. The PMREM cube
+// comes from the GPU port of PMREMGenerator (renderer/pmrem_gpu.rs, shader/pmrem.wgsl).
 
 const RECIPROCAL_PI: f32 = 0.3183098861837907;
 const BRDF_EPSILON: f32 = 1e-6;
-const CUBE_UV_MIN_MIP_LEVEL: f32 = 4.0;
-const CUBE_UV_MIN_TILE_SIZE: f32 = 16.0;
 
 fn f_schlick(f0: vec3<f32>, f90: f32, dot_vh: f32) -> vec3<f32> {
   // Optimized variant (presented by Epic at SIGGRAPH '13), as in Three.js F_Schlick.
@@ -54,7 +52,7 @@ fn v_ggx_smith_correlated_anisotropic(
 ) -> f32 {
   let gv = dot_nl * length(vec3<f32>(alpha_t * dot_tv, alpha_b * dot_bv, dot_nv));
   let gl = dot_nv * length(vec3<f32>(alpha_t * dot_tl, alpha_b * dot_bl, dot_nl));
-  return saturate(0.5 / (gv + gl));
+  return 0.5 / max(gv + gl, BRDF_EPSILON);
 }
 
 fn d_ggx_anisotropic(alpha_t: f32, alpha_b: f32, dot_nh: f32, dot_th: f32, dot_bh: f32) -> f32 {
@@ -94,7 +92,9 @@ fn brdf_ggx_anisotropic(
 
 // Three.js D_Charlie, V_Neubelt, and BRDF_Sheen.
 fn d_charlie(roughness: f32, dot_nh: f32) -> f32 {
-  let alpha = max(roughness * roughness, 0.0001);
+  // Three.js: alpha = roughness^2 with roughness >= 0.0001; the floor only keeps a zero
+  // sheenRoughnessMap texel finite.
+  let alpha = max(roughness * roughness, 1e-8);
   let inv_alpha = 1.0 / alpha;
   let cos2h = dot_nh * dot_nh;
   let sin2h = max(1.0 - cos2h, 0.0078125);
@@ -113,27 +113,19 @@ fn brdf_sheen(L: vec3<f32>, V: vec3<f32>, N: vec3<f32>, sheen_color: vec3<f32>, 
   return sheen_color * (d_charlie(sheen_roughness, dot_nh) * v_neubelt(dot_nv, dot_nl));
 }
 
+// Three.js IBLSheenBRDF: the hemispherical albedo of the Charlie sheen lobe (curve fit).
 fn ibl_sheen_brdf(N: vec3<f32>, V: vec3<f32>, roughness: f32) -> f32 {
   let dot_nv = saturate(dot(N, V));
   let r2 = roughness * roughness;
-  let a = select(-8.48 * r2 + 14.3 * roughness - 9.95, -339.2 * r2 + 161.4 * roughness - 25.9, roughness < 0.25);
-  let b = select(1.97 * r2 - 3.27 * roughness + 0.72, 44.0 * r2 - 23.7 * roughness + 3.26, roughness < 0.25);
-  let dg = exp(a * dot_nv + b) + select(0.1 * (roughness - 0.25), 0.0, roughness < 0.25);
-  return saturate(dg * RECIPROCAL_PI);
+  let r_inv = 1.0 / (roughness + 0.1);
+  let a = -1.9362 + 1.0678 * roughness + 0.4573 * r2 - 0.8469 * r_inv;
+  let b = -0.6014 + 0.5538 * roughness - 0.4670 * r2 - 0.1255 * r_inv;
+  return saturate(exp(a * dot_nv + b));
 }
 
-// Analytical DFG approximation (Three.js DFGApprox).
-fn dfg_approx(N: vec3<f32>, V: vec3<f32>, roughness: f32) -> vec2<f32> {
-  let dot_nv = saturate(dot(N, V));
-  let c0 = vec4<f32>(-1.0, -0.0275, -0.572, 0.022);
-  let c1 = vec4<f32>(1.0, 0.0425, 1.04, -0.04);
-  let r = roughness * c0 + c1;
-  let a004 = min(r.x * r.x, exp2(-9.28 * dot_nv)) * r.x + r.y;
-  return vec2<f32>(-1.04, 1.04) * a004 + r.zw;
-}
-
+// Three.js EnvironmentBRDF with the DFG lookup table.
 fn environment_brdf(N: vec3<f32>, V: vec3<f32>, specular_color: vec3<f32>, specular_f90: f32, roughness: f32) -> vec3<f32> {
-  let fab = dfg_approx(N, V, roughness);
+  let fab = dfg_lut(roughness, saturate(dot(N, V)));
   return specular_color * fab.x + specular_f90 * fab.y;
 }
 
@@ -143,14 +135,7 @@ struct Multiscattering {
   multi: vec3<f32>,
 };
 
-fn compute_multiscattering(
-  N: vec3<f32>,
-  V: vec3<f32>,
-  specular_color: vec3<f32>,
-  specular_f90: f32,
-  roughness: f32,
-) -> Multiscattering {
-  let fab = dfg_approx(N, V, roughness);
+fn compute_multiscattering(fab: vec2<f32>, specular_color: vec3<f32>, specular_f90: f32) -> Multiscattering {
   let fss_ess = specular_color * fab.x + specular_f90 * fab.y;
   let ess = fab.x + fab.y;
   let ems = 1.0 - ess;
@@ -178,93 +163,27 @@ fn rotate_environment_direction(direction: vec3<f32>) -> vec3<f32> {
     + uniforms.env_rotation[2].xyz * direction.z;
 }
 
-fn cube_uv_face(direction: vec3<f32>) -> f32 {
-  let a = abs(direction);
-  if a.x > a.z {
-    if a.x > a.y {
-      return select(3.0, 0.0, direction.x > 0.0);
-    }
-    return select(4.0, 1.0, direction.y > 0.0);
-  }
-  if a.z > a.y {
-    return select(5.0, 2.0, direction.z > 0.0);
-  }
-  return select(4.0, 1.0, direction.y > 0.0);
-}
-
-// RH coordinate system; PMREM face-indexing convention.
-fn cube_uv_face_uv(direction: vec3<f32>, face: f32) -> vec2<f32> {
-  var uv: vec2<f32>;
-  if face == 0.0 {
-    uv = vec2<f32>(direction.z, direction.y) / abs(direction.x);
-  } else if face == 1.0 {
-    uv = vec2<f32>(-direction.x, -direction.z) / abs(direction.y);
-  } else if face == 2.0 {
-    uv = vec2<f32>(-direction.x, direction.y) / abs(direction.z);
-  } else if face == 3.0 {
-    uv = vec2<f32>(-direction.z, direction.y) / abs(direction.x);
-  } else if face == 4.0 {
-    uv = vec2<f32>(-direction.x, direction.z) / abs(direction.y);
-  } else {
-    uv = vec2<f32>(direction.x, direction.y) / abs(direction.z);
-  }
-  return 0.5 * (uv + vec2<f32>(1.0));
-}
-
-fn bilinear_cube_uv(direction: vec3<f32>, mip_int_in: f32) -> vec3<f32> {
-  var face = cube_uv_face(direction);
-  let filter_int = max(CUBE_UV_MIN_MIP_LEVEL - mip_int_in, 0.0);
-  let mip_int = max(mip_int_in, CUBE_UV_MIN_MIP_LEVEL);
-  let face_size = exp2(mip_int);
-  var uv = cube_uv_face_uv(direction, face) * (face_size - 2.0) + vec2<f32>(1.0);
-  if face > 2.0 {
-    uv.y += face_size;
-    face -= 3.0;
-  }
-  uv.x += face * face_size;
-  uv.x += filter_int * 3.0 * CUBE_UV_MIN_TILE_SIZE;
-  uv.y += 4.0 * (exp2(uniforms.env_params.x) - face_size);
-  let dimensions = vec2<f32>(textureDimensions(t_env_cube_uv, 0));
-  return textureSampleLevel(t_env_cube_uv, s_ibl, uv / dimensions, 0.0).rgb;
-}
-
+// Three.js r187 roughnessToMip, the inverse of PMREMGenerator.lodToRoughness;
+// env_params.x is ENVMAP_MAX_LOD.
 fn roughness_to_mip(roughness: f32) -> f32 {
-  if roughness >= 0.8 {
-    return (1.0 - roughness) * (-1.0 + 2.0) / (1.0 - 0.8) - 2.0;
-  }
-  if roughness >= 0.4 {
-    return (0.8 - roughness) * (2.0 + 1.0) / (0.8 - 0.4) - 1.0;
-  }
-  if roughness >= 0.305 {
-    return (0.4 - roughness) * (3.0 - 2.0) / (0.4 - 0.305) + 2.0;
-  }
-  if roughness >= 0.21 {
-    return (0.305 - roughness) * (4.0 - 3.0) / (0.305 - 0.21) + 3.0;
-  }
-  return -2.0 * log2(1.16 * roughness);
+  let r = clamp(roughness, 0.0, 1.0);
+  return uniforms.env_params.x * r * (2.0 - r);
 }
 
-fn texture_cube_uv(direction: vec3<f32>, roughness: f32) -> vec3<f32> {
-  let mip = clamp(roughness_to_mip(roughness), -2.0, uniforms.env_params.x);
-  let mip_f = fract(mip);
-  let mip_int = floor(mip);
-  let color0 = bilinear_cube_uv(direction, mip_int);
-  if mip_f == 0.0 {
-    return color0;
-  }
-  let color1 = bilinear_cube_uv(direction, mip_int + 1.0);
-  return mix(color0, color1, mip_f);
+fn sample_pmrem(direction: vec3<f32>, mip: f32) -> vec3<f32> {
+  return textureSampleLevel(t_env_pmrem, s_ibl, direction, mip).rgb;
 }
 
-// Three.js getIBLIrradiance: PI * envMapColor(roughness 1) * envMapIntensity.
+// Three.js getIBLIrradiance: PI * the roughest PMREM level * envMapIntensity.
 fn ibl_irradiance(N: vec3<f32>) -> vec3<f32> {
-  return PI * texture_cube_uv(rotate_environment_direction(N), 1.0) * uniforms.ibl_params.x;
+  return PI * sample_pmrem(rotate_environment_direction(N), uniforms.env_params.x) * uniforms.ibl_params.x;
 }
 
-// Three.js getIBLRadiance: the reflection vector leans toward the normal with roughness^2.
+// Three.js getIBLRadiance: the reflection vector leans toward the normal with roughness^4.
 fn ibl_radiance(V: vec3<f32>, N: vec3<f32>, roughness: f32) -> vec3<f32> {
-  let reflect_vec = normalize(mix(reflect(-V, N), N, roughness * roughness));
-  return texture_cube_uv(rotate_environment_direction(reflect_vec), roughness) * uniforms.ibl_params.x;
+  let r2 = roughness * roughness;
+  let reflect_vec = normalize(mix(reflect(-V, N), N, r2 * r2));
+  return sample_pmrem(rotate_environment_direction(reflect_vec), roughness_to_mip(roughness)) * uniforms.ibl_params.x;
 }
 
 // Three.js getIBLAnisotropyRadiance: the bent normal for anisotropic reflections.

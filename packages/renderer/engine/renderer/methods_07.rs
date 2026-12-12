@@ -46,12 +46,15 @@ impl GpuRenderer {
         ]);
         let distance_near = mesh.distance_near.unwrap_or(settings.near);
         let distance_far = mesh.distance_far.unwrap_or(settings.far);
-        // Three.js applies scene.environment only to MeshStandardMaterial/MeshPhysicalMaterial;
-        // the legacy MeshBasic/Lambert/Phong envMap path is selected by env_map_params.z.
+        // Three.js r187 applies the scene.environment PMREM to MeshStandardMaterial and
+        // MeshPhysicalMaterial, and since r183 its irradiance to MeshLambertMaterial and
+        // MeshPhongMaterial without an envMap; the legacy MeshBasic/Lambert/Phong envMap path
+        // is selected by env_map_params.z.
         let mesh_has_ibl = settings.ibl.is_some()
-            && mesh
-                .use_environment_map
-                .unwrap_or(mesh.shading_model == ShadingModel::Standard);
+            && mesh.use_environment_map.unwrap_or(matches!(
+                mesh.shading_model,
+                ShadingModel::Standard | ShadingModel::Lambert | ShadingModel::Phong
+            ));
         let mesh_env_intensity = mesh
             .environment_map_intensity
             .unwrap_or(settings.env_intensity);
@@ -313,7 +316,7 @@ impl GpuRenderer {
             mtoon,
             env_rotation: settings.env_rotation,
             env_params: [
-                settings.ibl.as_ref().map_or(0.0, |ibl| ibl.cube_uv_max_mip),
+                settings.ibl.as_ref().map_or(0.0, |ibl| ibl.pmrem_max_lod()),
                 if settings.ibl.is_some() { 1.0 } else { 0.0 },
                 0.0,
                 0.0,

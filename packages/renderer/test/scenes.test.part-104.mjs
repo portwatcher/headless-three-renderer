@@ -75,7 +75,6 @@ import { WireframeGeometry2 } from 'three/examples/jsm/lines/WireframeGeometry2.
 import { Line2 as WebGPULine2 } from 'three/examples/jsm/lines/webgpu/Line2.js'
 import { LineSegments2 as WebGPULineSegments2 } from 'three/examples/jsm/lines/webgpu/LineSegments2.js'
 import { Wireframe as WebGPUWireframe } from 'three/examples/jsm/lines/webgpu/Wireframe.js'
-import { TiledLighting } from 'three/examples/jsm/lighting/TiledLighting.js'
 import { LightProbeGenerator } from 'three/examples/jsm/lights/LightProbeGenerator.js'
 import { RectAreaLightTexturesLib } from 'three/examples/jsm/lights/RectAreaLightTexturesLib.js'
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js'
@@ -97,7 +96,6 @@ import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js'
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js'
 import { SVGLoader } from 'three/examples/jsm/loaders/SVGLoader.js'
 import { TGALoader } from 'three/examples/jsm/loaders/TGALoader.js'
-import { TTFLoader } from 'three/examples/jsm/loaders/TTFLoader.js'
 import { VTKLoader } from 'three/examples/jsm/loaders/VTKLoader.js'
 import { VRMLLoader } from 'three/examples/jsm/loaders/VRMLLoader.js'
 import { XYZLoader } from 'three/examples/jsm/loaders/XYZLoader.js'
@@ -251,11 +249,12 @@ test('LightProbe combines with scene environment across lit material models', ()
     const probeOnly = renderMaterial(makeMaterial(), { probe: true })
     const combined = renderMaterial(makeMaterial(), { environment: true, probe: true })
     assert.ok(combined.r > environmentOnly.r + 5, `${name} combined LightProbe/environment should add red probe diffuse lighting (${combined.r} vs ${environmentOnly.r})`)
-    if (name === 'Standard' || name === 'Physical') {
+    if (name !== 'Toon') {
+      // Three.js r187 lights standard and physical materials with scene.environment and, since
+      // r183, Lambert and Phong with its irradiance.
       assert.ok(combined.g > probeOnly.g + 80, `${name} combined LightProbe/environment should keep green environment lighting (${combined.g} vs ${probeOnly.g})`)
     } else {
-      // Three.js r180 lights only standard and physical materials with scene.environment.
-      assert.ok(Math.abs(combined.g - probeOnly.g) <= 1, `${name} should ignore the scene environment like Three.js r180 (${combined.g} vs ${probeOnly.g})`)
+      assert.ok(Math.abs(combined.g - probeOnly.g) <= 1, `${name} should ignore the scene environment like Three.js r187 (${combined.g} vs ${probeOnly.g})`)
     }
   }
 })

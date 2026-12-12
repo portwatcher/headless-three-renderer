@@ -75,7 +75,6 @@ import { WireframeGeometry2 } from 'three/examples/jsm/lines/WireframeGeometry2.
 import { Line2 as WebGPULine2 } from 'three/examples/jsm/lines/webgpu/Line2.js'
 import { LineSegments2 as WebGPULineSegments2 } from 'three/examples/jsm/lines/webgpu/LineSegments2.js'
 import { Wireframe as WebGPUWireframe } from 'three/examples/jsm/lines/webgpu/Wireframe.js'
-import { TiledLighting } from 'three/examples/jsm/lighting/TiledLighting.js'
 import { LightProbeGenerator } from 'three/examples/jsm/lights/LightProbeGenerator.js'
 import { RectAreaLightTexturesLib } from 'three/examples/jsm/lights/RectAreaLightTexturesLib.js'
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js'
@@ -97,7 +96,6 @@ import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js'
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js'
 import { SVGLoader } from 'three/examples/jsm/loaders/SVGLoader.js'
 import { TGALoader } from 'three/examples/jsm/loaders/TGALoader.js'
-import { TTFLoader } from 'three/examples/jsm/loaders/TTFLoader.js'
 import { VTKLoader } from 'three/examples/jsm/loaders/VTKLoader.js'
 import { VRMLLoader } from 'three/examples/jsm/loaders/VRMLLoader.js'
 import { XYZLoader } from 'three/examples/jsm/loaders/XYZLoader.js'
@@ -288,6 +286,10 @@ test('examples WebXR planes and estimated light helpers update renderable scene 
       if (!listeners.has(type)) listeners.set(type, [])
       listeners.get(type).push(listener)
     },
+    // r187 XREstimatedLight.dispose() removes its session listeners.
+    removeEventListener(type, listener) {
+      listeners.set(type, (listeners.get(type) ?? []).filter((entry) => entry !== listener))
+    },
     getSession() {
       return session
     },
@@ -342,8 +344,17 @@ test('examples WebXR planes and estimated light helpers update renderable scene 
   assert.equal(estimatedLight.directionalLight, null)
 })
 
-test('examples Addons barrel imports in Node and exposes covered helper modules', async () => {
-  const Addons = await import('three/examples/jsm/Addons.js')
+test('examples Addons barrel imports in Node and exposes covered helper modules', async (t) => {
+  // three r187's barrel includes TTFLoader, which imports opentype.js from a URL; Node.js cannot
+  // load the barrel then.
+  const Addons = await import('three/examples/jsm/Addons.js').catch((error) => {
+    if (error?.code === 'ERR_UNSUPPORTED_ESM_URL_SCHEME') return null
+    throw error
+  })
+  if (!Addons) {
+    t.skip(`three r${THREE.REVISION} Addons barrel imports a module from a URL`)
+    return
+  }
 
   assert.ok(Object.keys(Addons).length > 250)
   assert.equal(Addons.WebGL, WebGL)

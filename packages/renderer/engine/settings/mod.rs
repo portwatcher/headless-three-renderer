@@ -10,7 +10,7 @@ use crate::mesh::{
     MipmapFilter, PreparedTexture, ShadingModel, TextureFilter, WrapMode,
     decode_texture_with_label, texture_anisotropy,
 };
-use crate::pmrem::{EnvWrap, EquirectSampling, cube_face_size_has_atlas};
+use crate::pmrem::{EnvWrap, EquirectSampling};
 use crate::types::{Camera, RenderScene};
 use crate::util::{
     finite_f32, finite_positive, parse_color, parse_mat4, parse_vec3, validate_dimension,

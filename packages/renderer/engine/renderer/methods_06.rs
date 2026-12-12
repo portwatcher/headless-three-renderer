@@ -401,13 +401,7 @@ impl GpuRenderer {
             return bind_group;
         }
 
-        let bind_group = create_ibl_bind_group(
-            &self.device,
-            &self.queue,
-            &self.ibl_layout,
-            &self.sampler,
-            ibl,
-        );
+        let bind_group = create_ibl_bind_group(&self.device, &self.queue, &self.ibl_layout, ibl);
         insert_bounded_cache(
             &mut self
                 .ibl_bind_group_cache

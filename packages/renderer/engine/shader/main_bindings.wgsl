@@ -157,11 +157,11 @@ var t_emissive: texture_2d<f32>;
 @group(4) @binding(1)
 var s_emissive: sampler;
 
-// Unblurred environment cube (WebGLCubeMaps) and the PMREM CubeUV atlas (WebGLCubeUVMaps).
+// Unblurred environment cube and the PMREM cube with GGX mip levels (WebGLEnvironments).
 @group(5) @binding(0)
 var t_env_cube: texture_cube<f32>;
 @group(5) @binding(1)
-var t_env_cube_uv: texture_2d<f32>;
+var t_env_pmrem: texture_cube<f32>;
 @group(5) @binding(2)
 var s_ibl: sampler;
 
@@ -367,6 +367,22 @@ fn fs_shadow(input: ShadowVertexOutput, @builtin(front_facing) front_facing: boo
   }
 }
 
+// gl_FragCoord.xy (origin at the bottom left) of the fragment being shaded, set by fs_main for
+// the interleaved gradient noise of PCF shadows.
+var<private> shadow_frag_coord: vec2<f32>;
+
+// Three.js interleavedGradientNoise of gl_FragCoord.xy (pixel centers at .5).
+fn interleaved_gradient_noise(position: vec2<f32>) -> f32 {
+  return fract(52.9829189 * fract(dot(position, vec2<f32>(0.06711056, 0.00583715))));
+}
+
+// Three.js r182+ vogelDiskSample with the golden angle.
+fn vogel_disk_sample(index: f32, count: f32, phi: f32) -> vec2<f32> {
+  let r = sqrt((index + 0.5) / count);
+  let theta = index * 2.399963229728653 + phi;
+  return vec2<f32>(cos(theta), sin(theta)) * r;
+}
+
 fn sample_shadow_layer(shadow_slot: u32, world_pos: vec3<f32>, layer: u32, world_normal: vec3<f32>) -> f32 {
   let bias = uniforms.shadow_biases[shadow_slot];
   let biased_pos = world_pos + world_normal * bias.y;
@@ -391,15 +407,17 @@ fn sample_shadow_layer(shadow_slot: u32, world_pos: vec3<f32>, layer: u32, world
     return mix(1.0, visibility, intensity);
   }
 
-  // 3x3 PCF.
+  // Three.js r182+ PCF: five hardware-filtered comparisons on a Vogel disk of shadow.radius
+  // texels, rotated per pixel by interleaved gradient noise. WebGL shadow coordinates point
+  // up, these point down, hence the negated y offset.
+  let phi = interleaved_gradient_noise(shadow_frag_coord) * 2.0 * PI;
+  let radius = texel * bias.z;
   var sum: f32 = 0.0;
-  for (var dy = -1; dy <= 1; dy = dy + 1) {
-    for (var dx = -1; dx <= 1; dx = dx + 1) {
-      let offset = vec2<f32>(f32(dx), f32(dy)) * texel * bias.z;
-      sum = sum + textureSampleCompareLevel(t_shadow, s_shadow, uv + offset, layer, reference);
-    }
+  for (var i = 0; i < 5; i = i + 1) {
+    let offset = vogel_disk_sample(f32(i), 5.0, phi) * radius;
+    sum = sum + textureSampleCompareLevel(t_shadow, s_shadow, uv + vec2<f32>(offset.x, -offset.y), layer, reference);
   }
-  return mix(1.0, sum / 9.0, intensity);
+  return mix(1.0, sum * 0.2, intensity);
 }
 
 fn point_shadow_layer(light_vec: vec3<f32>) -> u32 {
@@ -443,7 +461,7 @@ fn sample_shadow_slot(shadow_slot: u32, world_pos: vec3<f32>, world_normal: vec3
   return sample_shadow_layer(shadow_slot, world_pos, layer_base, world_normal);
 }
 
-// 3x3 PCF shadow sampling. Returns the fraction of samples NOT in shadow
+// PCF shadow sampling. Returns the fraction of samples NOT in shadow
 // for the requested light (i.e. 1.0 = fully lit, 0.0 = fully occluded).
 fn sample_shadow_for_light(light_index: u32, world_pos: vec3<f32>, world_normal: vec3<f32>) -> f32 {
   if uniforms.shadow_params.x < 0.5 || uniforms.shadow_params.w < 0.5 {
@@ -500,10 +518,9 @@ fn surface_tangent_frame(input: VertexOutput, N: vec3<f32>, face_direction: f32,
   if uniforms.surface_params.x > 0.5 && dot(input.world_tangent, input.world_tangent) > 0.0 {
     t = normalize(input.world_tangent);
     let w = select(1.0, input.tangent_w, abs(input.tangent_w) > 0.0);
+    // Three.js r185+: BackSide (FLIP_SIDED) keeps the vertex tangent and flips the
+    // bitangent with the normal, which leaves both as on the front side.
     b = normalize(cross(normalize(input.world_normal), t) * w);
-    if side > 0.5 && side < 1.5 {
-      t = -t;
-    }
   }
   if side > 1.5 {
     t *= face_direction;

@@ -75,7 +75,6 @@ import { WireframeGeometry2 } from 'three/examples/jsm/lines/WireframeGeometry2.
 import { Line2 as WebGPULine2 } from 'three/examples/jsm/lines/webgpu/Line2.js'
 import { LineSegments2 as WebGPULineSegments2 } from 'three/examples/jsm/lines/webgpu/LineSegments2.js'
 import { Wireframe as WebGPUWireframe } from 'three/examples/jsm/lines/webgpu/Wireframe.js'
-import { TiledLighting } from 'three/examples/jsm/lighting/TiledLighting.js'
 import { LightProbeGenerator } from 'three/examples/jsm/lights/LightProbeGenerator.js'
 import { RectAreaLightTexturesLib } from 'three/examples/jsm/lights/RectAreaLightTexturesLib.js'
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js'
@@ -97,7 +96,6 @@ import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js'
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js'
 import { SVGLoader } from 'three/examples/jsm/loaders/SVGLoader.js'
 import { TGALoader } from 'three/examples/jsm/loaders/TGALoader.js'
-import { TTFLoader } from 'three/examples/jsm/loaders/TTFLoader.js'
 import { VTKLoader } from 'three/examples/jsm/loaders/VTKLoader.js'
 import { VRMLLoader } from 'three/examples/jsm/loaders/VRMLLoader.js'
 import { XYZLoader } from 'three/examples/jsm/loaders/XYZLoader.js'
@@ -257,7 +255,7 @@ test('examples LUT loaders parse 3D LUT textures and fail clearly as material ma
   }
 })
 
-test('examples IESLoader parses photometric textures and fails clearly as material maps', () => {
+test('examples IESLoader parses photometric textures and renders them as one-channel maps', () => {
   const texture = new IESLoader().parse([
     'IESNA:LM-63-1995',
     'TILT=NONE',
@@ -281,14 +279,14 @@ test('examples IESLoader parses photometric textures and fails clearly as materi
     assert.equal(texture.isDataTexture, true)
     assert.equal(texture.format, THREE.RedFormat)
     assert.equal(texture.type, THREE.HalfFloatType)
+    // Since r187 IESLoader sizes the texture to its data (180 x 360; r180 declared one row of
+    // 360 x 180 values, which this package refused as mismatched data lengths).
     assert.equal(texture.image.width, 180)
-    assert.equal(texture.image.height, 1)
+    assert.equal(texture.image.height, 360)
     assert.equal(texture.image.data instanceof Uint16Array, true)
     assert.equal(texture.image.data.length, 360 * 180)
-    assert.throws(
-      () => renderRgba(scene, camera, { width: 64, height: 64 }),
-      /material\.map raw texture data must contain one-channel, two-channel, RGB, or RGBA numeric pixel data.*mismatched data lengths/i,
-    )
+    const rgba = renderRgba(scene, camera, { width: 64, height: 64 })
+    assert.ok(nonBackgroundRatio(rgba, [0, 0, 0], 3) > 0.1, 'the IES texture renders as a red one-channel map')
   } finally {
     geometry.dispose()
     material.dispose()
@@ -307,7 +305,14 @@ test('GPUComputationRenderer stops at conservative vertex texture support detect
   gpuCompute.dispose()
 })
 
-test('examples TiledLighting builds tiled point-light metadata before compute boundary', () => {
+test('examples TiledLighting builds tiled point-light metadata before compute boundary', async (t) => {
+  // three r185 removed the TiledLighting addon; the check runs with three releases that have it.
+  const addon = await import('three/examples/jsm/lighting/TiledLighting.js').catch(() => null)
+  if (!addon) {
+    t.skip(`three r${THREE.REVISION} has no TiledLighting addon (removed in r185)`)
+    return
+  }
+  const { TiledLighting } = addon
   const point = new THREE.PointLight(0x804020, 2, 5, 1.5)
   point.position.set(1, 2, 3)
   point.updateMatrixWorld(true)

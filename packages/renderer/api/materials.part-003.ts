@@ -5,7 +5,7 @@ import { objectChildren } from './objects'
 import { BasicDepthPacking, MaterialExtractionContext, MultiplyOperation } from './materials.part-001'
 import { materialSlotColor } from './materials.part-002'
 import { copyMaterialScalarFeatureProperties, materialRenderStateProperties, materialScalarFeatureSignature, sameMaterialScalarFeatureSignature } from './materials.part-004'
-import { extractCustomFragmentShader, finiteNumberOrDefault, firstOptionalFiniteNumber, firstOptionalVector3LikeToArray, materialDepthPacking, materialNormalMapType, materialRangePair, materialRendererHints, optionalBoolean, optionalFiniteNumber, optionalFiniteNumberOrInfinityDefault } from './materials.part-005'
+import { extractCustomFragmentShader, finiteNumberOrDefault, firstOptionalFiniteNumber, firstOptionalVector3LikeToArray, materialDepthPacking, materialIridescenceThicknessRange, materialNormalMapType, materialRendererHints, optionalBoolean, optionalFiniteNumber, optionalFiniteNumberOrInfinityDefault } from './materials.part-005'
 import { assertSupportedShaderMaterial } from './materials.part-006'
 import { assertSupportedMaterialNodeHooks, assertSupportedOnBeforeCompile } from './materials.part-007'
 import { TextureStateOptions, assertSupportedMaterialClass, assertSupportedMaterialState, textureSamplerState } from './materials.part-008'
@@ -405,10 +405,7 @@ export function materialScalarFeatureProperties(
   if (iridescenceIor !== undefined) {
     props.iridescenceIor = Math.max(1, Math.min(2.333, iridescenceIor))
   }
-  const iridescenceThicknessRange = materialRangePair(
-    material.iridescenceThicknessRange,
-    'material.iridescenceThicknessRange',
-  )
+  const iridescenceThicknessRange = materialIridescenceThicknessRange(material)
   if (iridescenceThicknessRange) {
     const [min, max] = iridescenceThicknessRange
     props.iridescenceThicknessMin = Math.max(0, min)

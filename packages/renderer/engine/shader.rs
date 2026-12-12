@@ -3,6 +3,7 @@ pub const SHADER: &str = concat!(
     include_str!("shader/main_materials.wgsl"),
     include_str!("shader/main_output.wgsl"),
     include_str!("shader/ibl.wgsl"),
+    include_str!("shader/dfg_lut.wgsl"),
     include_str!("shader/tone_mapping.wgsl"),
     include_str!("shader/mtoon.wgsl"),
 );

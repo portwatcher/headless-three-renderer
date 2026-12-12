@@ -265,30 +265,31 @@ pub(super) fn prepare_scene_ibl(scene: &RenderScene) -> Result<Option<Arc<IblMap
                 wrap_s: EnvWrap::from_str_opt(scene.environment_map_wrap_s.as_deref()),
                 wrap_t: EnvWrap::from_str_opt(scene.environment_map_wrap_t.as_deref()),
             };
-            let mut needs = environment_needs(scene);
-            if scene
-                .environment_map_cube_face_size
-                .is_some_and(|size| !cube_face_size_has_atlas(size))
-            {
-                needs.cube_uv = false;
-            }
-            Ok(Some(compute_ibl(&env_map, sampling, needs)))
+            let needs = environment_needs(scene);
+            Ok(Some(compute_ibl(
+                &env_map,
+                sampling,
+                needs,
+                scene.environment_map_cube_face_size,
+            )))
         }
         _ => Ok(None),
     }
 }
 
-/// Three.js samples the PMREM (CubeUV) map for MeshStandardMaterial/MeshPhysicalMaterial and
-/// the unblurred cube map for the legacy MeshBasic/Lambert/Phong envMap combine.
+/// Three.js r187 samples the PMREM for MeshStandardMaterial/MeshPhysicalMaterial and, since r183,
+/// for MeshLambertMaterial/MeshPhongMaterial without an envMap, and the unblurred cube map for
+/// the legacy MeshBasic/Lambert/Phong envMap combine.
 fn environment_needs(scene: &RenderScene) -> IblNeeds {
     let mut needs = IblNeeds {
-        cube_uv: false,
+        pmrem: false,
         env_cube: false,
     };
     for mesh in scene.meshes.iter().flatten() {
         let model = ShadingModel::from_str_opt(mesh.shading_model.as_deref());
         match (model, mesh.use_environment_map) {
-            (ShadingModel::Standard, Some(true) | None) => needs.cube_uv = true,
+            (ShadingModel::Standard, Some(true) | None) => needs.pmrem = true,
+            (ShadingModel::Lambert | ShadingModel::Phong, None) => needs.pmrem = true,
             (ShadingModel::Basic | ShadingModel::Lambert | ShadingModel::Phong, Some(true)) => {
                 needs.env_cube = true
             }

@@ -75,7 +75,6 @@ import { WireframeGeometry2 } from 'three/examples/jsm/lines/WireframeGeometry2.
 import { Line2 as WebGPULine2 } from 'three/examples/jsm/lines/webgpu/Line2.js'
 import { LineSegments2 as WebGPULineSegments2 } from 'three/examples/jsm/lines/webgpu/LineSegments2.js'
 import { Wireframe as WebGPUWireframe } from 'three/examples/jsm/lines/webgpu/Wireframe.js'
-import { TiledLighting } from 'three/examples/jsm/lighting/TiledLighting.js'
 import { LightProbeGenerator } from 'three/examples/jsm/lights/LightProbeGenerator.js'
 import { RectAreaLightTexturesLib } from 'three/examples/jsm/lights/RectAreaLightTexturesLib.js'
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js'
@@ -97,7 +96,6 @@ import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js'
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js'
 import { SVGLoader } from 'three/examples/jsm/loaders/SVGLoader.js'
 import { TGALoader } from 'three/examples/jsm/loaders/TGALoader.js'
-import { TTFLoader } from 'three/examples/jsm/loaders/TTFLoader.js'
 import { VTKLoader } from 'three/examples/jsm/loaders/VTKLoader.js'
 import { VRMLLoader } from 'three/examples/jsm/loaders/VRMLLoader.js'
 import { XYZLoader } from 'three/examples/jsm/loaders/XYZLoader.js'
@@ -295,7 +293,14 @@ test('TextGeometry renders parsed example fonts through built-in mesh materials'
   }
 })
 
-test('TTFLoader parses example fonts into renderable TextGeometry', () => {
+test('TTFLoader parses example fonts into renderable TextGeometry', async (t) => {
+  // three r187's TTFLoader imports opentype.js from a CDN URL, which Node.js cannot load.
+  const addon = await import('three/examples/jsm/loaders/TTFLoader.js').catch(() => null)
+  if (!addon) {
+    t.skip(`three r${THREE.REVISION} TTFLoader cannot load in Node.js (it imports opentype.js from a URL)`)
+    return
+  }
+  const { TTFLoader } = addon
   const buffer = threeRendererFile('examples/fonts/ttf/kenpixel.ttf')
   const arrayBuffer = buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength)
   const typeface = new TTFLoader().parse(arrayBuffer)

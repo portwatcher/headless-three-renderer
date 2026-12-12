@@ -118,7 +118,8 @@ export function isThreeGtaoPassShaderMaterial(material: ThreeMaterialLike): bool
     compact.includes('uniformsampler2DtNoise;') &&
     compact.includes('uniformmat4cameraProjectionMatrixInverse;') &&
     compact.includes('floatgetDepth(constvec2uv)') &&
-    compact.includes('returntextureLod(tDepth,uv.xy,0.0).DEPTH_SWIZZLING;') &&
+    // r180 swizzles the depth with DEPTH_SWIZZLING; r187 reads .r.
+    (compact.includes('returntextureLod(tDepth,uv.xy,0.0).DEPTH_SWIZZLING;') || compact.includes('returntextureLod(tDepth,uv.xy,0.0).r;')) &&
     compact.includes('constintDIRECTIONS=SAMPLES<30?3:5;') &&
     compact.includes('gl_FragColor=FRAGMENT_OUTPUT;')
 }

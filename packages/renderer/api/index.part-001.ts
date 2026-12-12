@@ -225,6 +225,78 @@ export class RendererInfoState {
 
   programs: unknown[] | null = null
 
+  // Three.js r187 Info memory bookkeeping: what the backend's GPU resources hold, by object.
+  memoryMap = new WeakMap<object, unknown>()
+
+  createTexture(texture: object): void {
+    this.memoryMap.set(texture, this._getTextureMemorySize(texture))
+  }
+
+  destroyTexture(texture: object): void {
+    this.memoryMap.delete(texture)
+  }
+
+  _createAttribute(attribute: object, type: string): void {
+    this.memoryMap.set(attribute, { size: this._getAttributeMemorySize(attribute), type })
+  }
+
+  createAttribute(attribute: object): void {
+    this._createAttribute(attribute, 'attributes')
+  }
+
+  createIndexAttribute(attribute: object): void {
+    this._createAttribute(attribute, 'indexAttributes')
+  }
+
+  createStorageAttribute(attribute: object): void {
+    this._createAttribute(attribute, 'storageAttributes')
+  }
+
+  createIndirectStorageAttribute(attribute: object): void {
+    this._createAttribute(attribute, 'indirectStorageAttributes')
+  }
+
+  destroyAttribute(attribute: object): void {
+    this.memoryMap.delete(attribute)
+  }
+
+  createReadbackBuffer(readbackBuffer: object): void {
+    const size = (readbackBuffer as { maxByteLength?: number }).maxByteLength ?? 0
+    this.memoryMap.set(readbackBuffer, { size, type: 'readbackBuffers' })
+  }
+
+  destroyReadbackBuffer(readbackBuffer: object): void {
+    this.memoryMap.delete(readbackBuffer)
+  }
+
+  createUniformBuffer(uniformBuffer: object): void {
+    const size = (uniformBuffer as { byteLength?: number }).byteLength ?? 0
+    this.memoryMap.set(uniformBuffer, { size, type: 'uniformBuffers' })
+  }
+
+  destroyUniformBuffer(uniformBuffer: object): void {
+    this.memoryMap.delete(uniformBuffer)
+  }
+
+  createProgram(program: object): void {
+    this.memoryMap.set(program, 0)
+  }
+
+  destroyProgram(program: object): void {
+    this.memoryMap.delete(program)
+  }
+
+  _getTextureMemorySize(texture: object): number {
+    const image = (texture as { image?: { width?: number; height?: number; depth?: number } }).image
+    return (image?.width ?? 0) * (image?.height ?? 0) * (image?.depth ?? 1) * 4
+  }
+
+  _getAttributeMemorySize(attribute: object): number {
+    const value = attribute as { isInterleavedBufferAttribute?: boolean; data?: { array?: ArrayBufferView }; array?: ArrayBufferView }
+    const array = value.isInterleavedBufferAttribute === true ? value.data?.array : value.array
+    return array?.byteLength ?? 0
+  }
+
   get autoReset(): boolean {
     return this.autoResetValue
   }
@@ -289,6 +361,7 @@ export class RendererInfoState {
     this.compute.timestampCalls = 0
     this.memory.geometries = 0
     this.memory.textures = 0
+    this.memoryMap = new WeakMap()
   }
 
   updateTimestamp(type: unknown, time: unknown): void {

@@ -260,6 +260,15 @@ export class RendererState {
   bindBufferBase(): never {
     throwUnsupportedRendererStateWebGl('bindBufferBase', 'WebGL uniform-buffer binding')
   }
+
+  // Three.js r187 WebGLState caches pixel-store parameters; there is no GL context here.
+  getParameter(): never {
+    throwUnsupportedRendererStateWebGl('getParameter', 'WebGL parameter queries')
+  }
+
+  pixelStorei(): never {
+    throwUnsupportedRendererStateWebGl('pixelStorei', 'WebGL pixel-store state')
+  }
 }
 
 export class RendererExtensionsState {

@@ -102,8 +102,9 @@ export function lightProbeEnvironmentMaterialModelsCorpus() {
       for (const [index, [label]] of materials.entries()) {
         const x = sampleXs[index]
         const mean = meanRegion(rgba, width, x - 4, 30, x + 4, 66)
-        // As in Three.js r180, scene.environment lights only standard and physical materials.
-        if (label === 'standard' || label === 'physical') {
+        // As in Three.js r187, scene.environment lights standard and physical materials and,
+        // since r183, Lambert and Phong (irradiance only); toon ignores it.
+        if (label !== 'toon') {
           if (!(mean.r > 180 && mean.g > 200 && mean.g > mean.b + 65)) {
             throw new Error(`LightProbe/environment corpus should light ${label} with red probe plus green environment, got ${JSON.stringify(mean)}`)
           }

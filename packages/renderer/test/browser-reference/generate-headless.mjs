@@ -163,7 +163,8 @@ async function renderWithChromeDevTools(baseUrl, options) {
     cdp?.close()
     browser.kill('SIGTERM')
     await waitForProcessExit(browser)
-    await rm(userDataDir, { recursive: true, force: true })
+    // Chrome may still write to its profile for a moment after it exits.
+    await rm(userDataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
   }
 }
 

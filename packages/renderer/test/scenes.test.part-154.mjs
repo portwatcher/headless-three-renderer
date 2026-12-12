@@ -75,7 +75,6 @@ import { WireframeGeometry2 } from 'three/examples/jsm/lines/WireframeGeometry2.
 import { Line2 as WebGPULine2 } from 'three/examples/jsm/lines/webgpu/Line2.js'
 import { LineSegments2 as WebGPULineSegments2 } from 'three/examples/jsm/lines/webgpu/LineSegments2.js'
 import { Wireframe as WebGPUWireframe } from 'three/examples/jsm/lines/webgpu/Wireframe.js'
-import { TiledLighting } from 'three/examples/jsm/lighting/TiledLighting.js'
 import { LightProbeGenerator } from 'three/examples/jsm/lights/LightProbeGenerator.js'
 import { RectAreaLightTexturesLib } from 'three/examples/jsm/lights/RectAreaLightTexturesLib.js'
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js'
@@ -97,7 +96,6 @@ import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js'
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js'
 import { SVGLoader } from 'three/examples/jsm/loaders/SVGLoader.js'
 import { TGALoader } from 'three/examples/jsm/loaders/TGALoader.js'
-import { TTFLoader } from 'three/examples/jsm/loaders/TTFLoader.js'
 import { VTKLoader } from 'three/examples/jsm/loaders/VTKLoader.js'
 import { VRMLLoader } from 'three/examples/jsm/loaders/VRMLLoader.js'
 import { XYZLoader } from 'three/examples/jsm/loaders/XYZLoader.js'
@@ -208,7 +206,7 @@ import { assertRgbClose, makeCamera, meanRegion, renderRgba, rgbaTexture, solidT
 test('malformed packed CubeUV background texture layouts fail clearly', () => {
   const malformedLayout = /packed PMREM\/CubeUV image height must be divisible by 4|packed PMREM\/CubeUV image must use Three\.js' 3-column by 4-row layout/i
   const scene = new THREE.Scene()
-  scene.background = Object.assign(solidTexture(0, 255, 0), { mapping: THREE.CubeUVReflectionMapping })
+  scene.background = Object.assign(solidTexture(0, 255, 0), { mapping: (THREE.CubeUVReflectionMapping ?? 306) })
 
   assert.throws(
     () => renderRgba(scene, makeCamera(), { width: 64, height: 64 }),
@@ -222,7 +220,7 @@ test('malformed packed CubeUV background texture layouts fail clearly', () => {
     () => renderRgba(optionScene, makeCamera(), {
       width: 64,
       height: 64,
-      background: Object.assign(solidTexture(0, 255, 0), { mapping: THREE.CubeUVReflectionMapping }),
+      background: Object.assign(solidTexture(0, 255, 0), { mapping: (THREE.CubeUVReflectionMapping ?? 306) }),
     }),
     malformedLayout,
     'options.background',

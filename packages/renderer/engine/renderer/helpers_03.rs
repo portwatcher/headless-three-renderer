@@ -48,10 +48,7 @@ mod tests {
         IblMaps {
             env_cube_faces: vec![face.clone(); 6],
             env_cube_size: 1,
-            cube_uv: face,
-            cube_uv_width: 1,
-            cube_uv_height: 1,
-            cube_uv_max_mip: 0.0,
+            pmrem: None,
             content_key: red as u64,
         }
     }
@@ -475,11 +472,11 @@ mod tests {
         );
 
         let mut different_size = single_pixel_ibl_maps(32);
-        different_size.cube_uv_max_mip = 4.0;
+        different_size.env_cube_size = 2;
         assert_ne!(
             IblBindGroupKey::from_maps(&base),
             IblBindGroupKey::from_maps(&different_size),
-            "atlas dimensions are part of the uploaded resource cache key",
+            "cube dimensions are part of the uploaded resource cache key",
         );
     }
 

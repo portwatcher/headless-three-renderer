@@ -15,7 +15,7 @@ importers:
         version: 3.6.2(@emnapi/core@1.10.0)(@emnapi/runtime@1.10.0)(@types/node@25.6.0)
       '@pixiv/three-vrm':
         specifier: 3.4.4
-        version: 3.4.4(three@0.183.0)
+        version: 3.4.4(three@0.187.0)
       '@roamhq/wrtc':
         specifier: 0.10.0
         version: 0.10.0
@@ -23,8 +23,11 @@ importers:
         specifier: 25.6.0
         version: 25.6.0
       three:
-        specifier: ^0.183.0
-        version: 0.183.0
+        specifier: ^0.187.0
+        version: 0.187.0
+      three-r180:
+        specifier: npm:three@0.180.0
+        version: three@0.180.0
       typescript:
         specifier: 6.0.3
         version: 6.0.3
@@ -829,9 +832,6 @@ packages:
   three@0.180.0:
     resolution: {integrity: sha512-o+qycAMZrh+TsE01GqWUxUIKR1AL0S8pq7zDkYOQw8GqfX8b8VoCKYUoHbhiX5j+7hr8XsuHDVU6+gkQJQKg9w==}
 
-  three@0.183.0:
-    resolution: {integrity: sha512-G6SH2jfefIVa2YI4JL2VbgQhrrbp1A8dRc7lr3PW827kdVyaX2RgH6M5FmjmdVFLgSHppyg3OYOZdTfWElle+g==}
-
   three@0.187.0:
     resolution: {integrity: sha512-Qiu7R+Cmh8CstZsY1uJOSWnVlfo7ZtNLV7mF8Jltk3LB3AtDu9cRZlcnRKkAk8Y4z6KKw35z7Y7Urd7jWY8etA==}
 
@@ -1325,12 +1325,6 @@ snapshots:
     dependencies:
       '@octokit/openapi-types': 27.0.0
 
-  '@pixiv/three-vrm-core@3.4.4(three@0.183.0)':
-    dependencies:
-      '@pixiv/types-vrm-0.0': 3.4.4
-      '@pixiv/types-vrmc-vrm-1.0': 3.4.4
-      three: 0.183.0
-
   '@pixiv/three-vrm-core@3.4.4(three@0.187.0)':
     dependencies:
       '@pixiv/types-vrm-0.0': 3.4.4
@@ -1343,11 +1337,6 @@ snapshots:
       '@pixiv/types-vrmc-vrm-1.0': 3.6.1
       three: 0.187.0
 
-  '@pixiv/three-vrm-materials-hdr-emissive-multiplier@3.4.4(three@0.183.0)':
-    dependencies:
-      '@pixiv/types-vrmc-materials-hdr-emissive-multiplier-1.0': 3.4.4
-      three: 0.183.0
-
   '@pixiv/three-vrm-materials-hdr-emissive-multiplier@3.4.4(three@0.187.0)':
     dependencies:
       '@pixiv/types-vrmc-materials-hdr-emissive-multiplier-1.0': 3.4.4
@@ -1357,12 +1346,6 @@ snapshots:
     dependencies:
       '@pixiv/types-vrmc-materials-hdr-emissive-multiplier-1.0': 3.6.1
       three: 0.187.0
-
-  '@pixiv/three-vrm-materials-mtoon@3.4.4(three@0.183.0)':
-    dependencies:
-      '@pixiv/types-vrm-0.0': 3.4.4
-      '@pixiv/types-vrmc-materials-mtoon-1.0': 3.4.4
-      three: 0.183.0
 
   '@pixiv/three-vrm-materials-mtoon@3.4.4(three@0.187.0)':
     dependencies:
@@ -1376,12 +1359,6 @@ snapshots:
       '@pixiv/types-vrmc-materials-mtoon-1.0': 3.6.1
       three: 0.187.0
 
-  '@pixiv/three-vrm-materials-v0compat@3.4.4(three@0.183.0)':
-    dependencies:
-      '@pixiv/types-vrm-0.0': 3.4.4
-      '@pixiv/types-vrmc-materials-mtoon-1.0': 3.4.4
-      three: 0.183.0
-
   '@pixiv/three-vrm-materials-v0compat@3.4.4(three@0.187.0)':
     dependencies:
       '@pixiv/types-vrm-0.0': 3.4.4
@@ -1394,11 +1371,6 @@ snapshots:
       '@pixiv/types-vrmc-materials-mtoon-1.0': 3.6.1
       three: 0.187.0
 
-  '@pixiv/three-vrm-node-constraint@3.4.4(three@0.183.0)':
-    dependencies:
-      '@pixiv/types-vrmc-node-constraint-1.0': 3.4.4
-      three: 0.183.0
-
   '@pixiv/three-vrm-node-constraint@3.4.4(three@0.187.0)':
     dependencies:
       '@pixiv/types-vrmc-node-constraint-1.0': 3.4.4
@@ -1408,13 +1380,6 @@ snapshots:
     dependencies:
       '@pixiv/types-vrmc-node-constraint-1.0': 3.6.1
       three: 0.187.0
-
-  '@pixiv/three-vrm-springbone@3.4.4(three@0.183.0)':
-    dependencies:
-      '@pixiv/types-vrm-0.0': 3.4.4
-      '@pixiv/types-vrmc-springbone-1.0': 3.4.4
-      '@pixiv/types-vrmc-springbone-extended-collider-1.0': 3.4.4
-      three: 0.183.0
 
   '@pixiv/three-vrm-springbone@3.4.4(three@0.187.0)':
     dependencies:
@@ -1430,16 +1395,6 @@ snapshots:
       '@pixiv/types-vrmc-springbone-extended-collider-1.0': 3.6.1
       '@pixiv/types-vrmc-springbone-limit-1.0': 3.6.1
       three: 0.187.0
-
-  '@pixiv/three-vrm@3.4.4(three@0.183.0)':
-    dependencies:
-      '@pixiv/three-vrm-core': 3.4.4(three@0.183.0)
-      '@pixiv/three-vrm-materials-hdr-emissive-multiplier': 3.4.4(three@0.183.0)
-      '@pixiv/three-vrm-materials-mtoon': 3.4.4(three@0.183.0)
-      '@pixiv/three-vrm-materials-v0compat': 3.4.4(three@0.183.0)
-      '@pixiv/three-vrm-node-constraint': 3.4.4(three@0.183.0)
-      '@pixiv/three-vrm-springbone': 3.4.4(three@0.183.0)
-      three: 0.183.0
 
   '@pixiv/three-vrm@3.4.4(three@0.187.0)':
     dependencies:
@@ -1588,8 +1543,6 @@ snapshots:
   signal-exit@4.1.0: {}
 
   three@0.180.0: {}
-
-  three@0.183.0: {}
 
   three@0.187.0: {}
 

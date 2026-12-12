@@ -13,7 +13,7 @@ export function assertSupportedShaderMaterial(
 
   if (isThreePmremShaderMaterial(material)) {
     throw new Error(
-      `${material.name} is a Three.js PMREMGenerator internal ShaderMaterial and is not translated by @headless-three/renderer yet. Use readable scene.environment, scene.background, material.envMap, or reflection-probe textures directly so the renderer can run its native CPU IBL precompute path, or precompute PMREM/CubeUV assets before rendering.`,
+      `${material.name} is a Three.js PMREMGenerator internal ShaderMaterial and is not translated by @headless-three/renderer yet. Use readable scene.environment, scene.background, material.envMap, or reflection-probe textures directly so the renderer can run its native IBL precompute path, or precompute PMREM/CubeUV assets before rendering.`,
     )
   }
 
@@ -209,10 +209,20 @@ export function assertSupportedShaderMaterial(
   )
 }
 
+// PMREMGenerator's internal ShaderMaterials: the r180 names, then the r187 names.
+const THREE_PMREM_SHADER_MATERIAL_NAMES = new Set([
+  'EquirectangularToCubeUV',
+  'CubemapToCubeUV',
+  'SphericalGaussianBlur',
+  'PMREMEquirectangularToCubemap',
+  'PMREMCubemapToCubemap',
+  'PMREMGGXConvolution',
+  'PMREMGGXIntegration',
+  'PMREMSphericalGaussianBlur',
+])
+
 export function isThreePmremShaderMaterial(material: ThreeMaterialLike): material is ThreeMaterialLike & { name: string } {
-  return material.name === 'EquirectangularToCubeUV' ||
-    material.name === 'CubemapToCubeUV' ||
-    material.name === 'SphericalGaussianBlur'
+  return typeof material.name === 'string' && THREE_PMREM_SHADER_MATERIAL_NAMES.has(material.name)
 }
 
 export function isThreeAnaglyphEffectShaderMaterial(material: ThreeMaterialLike): boolean {

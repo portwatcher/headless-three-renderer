@@ -75,7 +75,6 @@ import { WireframeGeometry2 } from 'three/examples/jsm/lines/WireframeGeometry2.
 import { Line2 as WebGPULine2 } from 'three/examples/jsm/lines/webgpu/Line2.js'
 import { LineSegments2 as WebGPULineSegments2 } from 'three/examples/jsm/lines/webgpu/LineSegments2.js'
 import { Wireframe as WebGPUWireframe } from 'three/examples/jsm/lines/webgpu/Wireframe.js'
-import { TiledLighting } from 'three/examples/jsm/lighting/TiledLighting.js'
 import { LightProbeGenerator } from 'three/examples/jsm/lights/LightProbeGenerator.js'
 import { RectAreaLightTexturesLib } from 'three/examples/jsm/lights/RectAreaLightTexturesLib.js'
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js'
@@ -97,7 +96,6 @@ import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js'
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js'
 import { SVGLoader } from 'three/examples/jsm/loaders/SVGLoader.js'
 import { TGALoader } from 'three/examples/jsm/loaders/TGALoader.js'
-import { TTFLoader } from 'three/examples/jsm/loaders/TTFLoader.js'
 import { VTKLoader } from 'three/examples/jsm/loaders/VTKLoader.js'
 import { VRMLLoader } from 'three/examples/jsm/loaders/VRMLLoader.js'
 import { XYZLoader } from 'three/examples/jsm/loaders/XYZLoader.js'
@@ -296,10 +294,13 @@ test('clearcoatRoughnessMap decodes sRGB colorSpace before shading', () => {
     clearcoatRoughnessMap.magFilter = THREE.NearestFilter
     clearcoatRoughnessMap.minFilter = THREE.NearestFilter
 
+    // The clearcoat highlight of a light behind the camera: its peak grows as the clearcoat
+    // gets smoother (sRGB 128 decodes to roughness 0.22, linear 128 is 0.5).
     const scene = new THREE.Scene()
     scene.background = new THREE.Color(0, 0, 0)
-    scene.environment = makeEnvironmentTexture()
-    scene.environmentIntensity = 12
+    const light = new THREE.DirectionalLight(0xffffff, 0.5)
+    light.position.set(0, 0, 3)
+    scene.add(light)
     scene.add(new THREE.Mesh(
       new THREE.PlaneGeometry(2, 2),
       new THREE.MeshPhysicalMaterial({
@@ -316,18 +317,20 @@ test('clearcoatRoughnessMap decodes sRGB colorSpace before shading', () => {
     camera.position.set(0, 0, 3)
     camera.lookAt(0, 0, 0)
 
-    const mean = meanRgba(renderRgba(scene, camera, {
+    const rgba = renderRgba(scene, camera, {
       width: 64,
       height: 64,
       outputColorSpace: THREE.LinearSRGBColorSpace,
-    }))
-    return 0.2126 * mean.r + 0.7152 * mean.g + 0.0722 * mean.b
+      toneMapping: THREE.NoToneMapping,
+    })
+    const center = (32 * 64 + 32) * 4
+    return 0.2126 * rgba[center] + 0.7152 * rgba[center + 1] + 0.0722 * rgba[center + 2]
   }
 
   const linear = renderColorSpace(THREE.LinearSRGBColorSpace)
   const srgb = renderColorSpace(THREE.SRGBColorSpace)
   assert.ok(
-    srgb > linear + 3,
+    srgb > linear + 30,
     `sRGB-decoded clearcoatRoughnessMap should produce the smoother, brighter clearcoat response (${srgb.toFixed(1)} vs ${linear.toFixed(1)})`,
   )
 })

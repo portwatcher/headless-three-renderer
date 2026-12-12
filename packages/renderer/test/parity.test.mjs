@@ -6,9 +6,9 @@ import { MToonMaterial } from '@pixiv/three-vrm'
 import pkg from '../dist/index.js'
 import { createParityCases } from './parity-cases.mjs'
 
-// Native output against Chrome WebGLRenderer output of the same scenes (Three.js r180 and
-// @pixiv/three-vrm 3.4.4; see browser-reference/generate-parity.mjs). The references match
-// Chrome on an NVIDIA GPU (ANGLE D3D11) and on SwiftShader within 1 level. Each case allows
+// Native output against Chrome WebGLRenderer output of the same scenes (Three.js r187 and
+// @pixiv/three-vrm 3.4.4; see browser-reference/generate-parity.mjs). The references come
+// from Chrome on Apple Metal (ANGLE). Each case allows
 // 2 levels per channel, or 3 where specular highlights or derivative-based tangent frames
 // meet the sample points, for rasterizer and float differences between GPUs.
 const { Renderer } = pkg
@@ -16,11 +16,11 @@ const references = JSON.parse(readFileSync(new URL('./parity-references.json', i
 const cases = createParityCases({ THREE, MToonMaterial })
 
 test('parity references cover every parity case', () => {
-  assert.equal(references.generator.three, '180', 'parity references must come from Three.js r180')
+  assert.equal(references.generator.three, '187', 'parity references must come from Three.js r187')
   assert.deepEqual(Object.keys(references.cases).sort(), cases.map((entry) => entry.name).sort())
 })
 
-test('native output matches Three.js r180 WebGL output', async (t) => {
+test('native output matches Three.js r187 WebGL output', async (t) => {
   const renderer = new Renderer()
   try {
     for (const entry of cases) {

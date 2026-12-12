@@ -146,6 +146,10 @@ jobs:
         working-directory: packages/renderer
         run: pnpm run test:smoke
 
+      - name: three.js r180 compatibility
+        working-directory: packages/renderer
+        run: pnpm run test:three-r180
+
       - name: WebGPU API tests
         working-directory: packages/renderer
         run: pnpm run test:webgpu
