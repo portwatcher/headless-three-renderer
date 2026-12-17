@@ -1,5 +1,16 @@
 # Release Notes
 
+## 0.6.1
+
+This patch release fixes native GPU memory, device, registry, and worker-thread leaks in `@headless-three/renderer/webgpu` and GPU media frame pools.
+
+- `GPUDevice` and `GPUAdapter` wrappers now register with the finalization registry so abandoned adapters and devices are released on GC; consumed `GPUAdapter` handles release immediately when `requestDevice()` succeeds.
+- `GPUDevice.destroy()` immediately removes the device and all child resources it owns from the native registry, clears weak event callbacks, drops the device's `MediaContext` and worker thread, destroys and polls the `wgpu::Device`, and returns GPU memory to the driver.
+- `GPUBuffer.destroy()`, `GPUTexture.destroy()`, and `GPUQuerySet.destroy()` remove their native entries immediately and stay idempotent after `device.destroy()`; `GPUQueue.submit()` removes submitted command buffers on submission; `GPUDevice.createBindGroup()` binds `GPUTexture` entries without leaving temporary `GPUTextureView` entries in the registry.
+- `FinalizationRegistry` callbacks always schedule a coalesced `setImmediate` flush instead of waiting for 256 queued handles, and buffer/texture allocations report external memory to V8.
+- `GpuFramePool.close()` and `WebGPUFramePool.close()` destroy and drop unleased slot textures/buffers immediately and release the pool's `MediaContext`, converter, renderer, and capture-device references once in-flight leases finish.
+- WebGPU devices now default to `wgpu::MemoryHints::MemoryUsage` to keep per-device Vulkan/DX12 allocator slabs compact across multi-session workloads (override with `HEADLESS_THREE_MEMORY_HINTS=performance`).
+
 ## 0.6.0
 
 This release follows Three.js r187 (the current release) instead of r180 and adds
