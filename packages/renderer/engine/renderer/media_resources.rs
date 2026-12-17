@@ -20,6 +20,30 @@ pub(super) struct MediaFrameResources {
     pub(super) height: u32,
 }
 
+impl MediaFrameResources {
+    pub(super) fn destroy(&self) {
+        self.rgba.destroy();
+        if let Some(texture) = &self.y {
+            texture.destroy();
+        }
+        if let Some(texture) = &self.uv {
+            texture.destroy();
+        }
+        if let Some(texture) = &self.u {
+            texture.destroy();
+        }
+        if let Some(texture) = &self.v {
+            texture.destroy();
+        }
+        if let Some(buffer) = &self.packed_yuv {
+            buffer.destroy();
+        }
+        if let Some(buffer) = &self.packed_readback {
+            buffer.destroy();
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct PackedYuvLayout {
     pub byte_length: usize,

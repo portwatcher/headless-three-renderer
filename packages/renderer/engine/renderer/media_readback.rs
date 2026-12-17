@@ -32,7 +32,13 @@ impl MediaFrame {
         if self.external_use_pending {
             anyhow::bail!("cannot read back planes while external GPU use is pending")
         }
-        let readback_in_flight = Arc::clone(&self.resources.readback_in_flight);
+        let readback_in_flight = Arc::clone(
+            &self
+                .resources
+                .as_ref()
+                .ok_or_else(|| anyhow::anyhow!("GPU media frame lease has been released"))?
+                .readback_in_flight,
+        );
         if readback_in_flight
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
             .is_err()
@@ -50,7 +56,12 @@ impl MediaFrame {
         &mut self,
         readback_in_flight: Arc<std::sync::atomic::AtomicBool>,
     ) -> Result<PlaneReadbackJob> {
-        let device = self.context.device.clone();
+        let context = Arc::clone(
+            self.context
+                .as_ref()
+                .ok_or_else(|| anyhow::anyhow!("GPU media frame lease has been released"))?,
+        );
+        let device = context.device.clone();
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("headless-three media plane readback encoder"),
         });
@@ -96,7 +107,7 @@ impl MediaFrame {
                 format: self.plane_format(index)?,
             });
         }
-        let submission = self.context.queue.submit([encoder.finish()]);
+        let submission = context.queue.submit([encoder.finish()]);
         self.readback_state = true;
         Ok(PlaneReadbackJob {
             device,
@@ -142,6 +153,7 @@ impl PlaneReadbackJob {
             }
             drop(mapped);
             plane.buffer.unmap();
+            plane.buffer.destroy();
             output.push(PlaneReadback {
                 data,
                 width: plane.width,

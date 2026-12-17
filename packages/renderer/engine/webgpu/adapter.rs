@@ -264,7 +264,7 @@ pub fn webgpu_request_device(
         required_features: required_features | extra,
         required_limits: required_limits.clone(),
         experimental_features: wgpu::ExperimentalFeatures::disabled(),
-        memory_hints: wgpu::MemoryHints::Performance,
+        memory_hints: memory_hints_from_env(),
         trace: wgpu::Trace::Off,
     }))
     .map_err(|error| napi_error(format!("OperationError: {error}")))?;
@@ -315,6 +315,21 @@ pub fn webgpu_request_device(
         "limits": limits_object(&required_limits),
     })
     .to_string())
+}
+
+fn memory_hints_from_env() -> wgpu::MemoryHints {
+    // WebGPU callers can create one device per session in a single process.
+    // `MemoryUsage` keeps Vulkan/DX12 suballocator blocks modest (8-64 MiB
+    // device, 4-32 MiB host) instead of reserving 384+ MiB VRAM + 128 MiB GTT
+    // per device; set HEADLESS_THREE_MEMORY_HINTS=performance to override.
+    match std::env::var("HEADLESS_THREE_MEMORY_HINTS")
+        .ok()
+        .as_deref()
+        .map(str::trim)
+    {
+        Some("performance") => wgpu::MemoryHints::Performance,
+        _ => wgpu::MemoryHints::MemoryUsage,
+    }
 }
 
 /// Format capabilities for `GPUCanvasContext.configure()` and texture checks.

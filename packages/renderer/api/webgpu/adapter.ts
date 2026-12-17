@@ -1,9 +1,15 @@
 // GPU (navigator.gpu) and GPUAdapter.
 
-import { ID } from './base'
+import { ID, trackObject, untrackObject } from './base'
 import { GPUAdapterInfo, GPUDevice, GPUSupportedFeatures, GPUSupportedLimits } from './device'
 import { domException, rethrow } from './errors'
 import { N } from './native'
+
+function bindWeakDeviceEvents(ref: { deref: () => GPUDevice | null }, device: GPUDevice): void {
+  // Weak: native callbacks must not keep the device alive.
+  const weak = new WeakRef(device)
+  ref.deref = () => weak.deref() ?? null
+}
 
 export class GPUAdapter {
   readonly features: GPUSupportedFeatures
@@ -22,6 +28,7 @@ export class GPUAdapter {
     this.limits = new GPUSupportedLimits(raw.limits)
     this.isFallbackAdapter = raw.isFallbackAdapter
     this.info = new GPUAdapterInfo(raw.info, raw.isFallbackAdapter)
+    trackObject(this, raw.id)
   }
 
   /** Deprecated alias kept for older pages. */
@@ -43,7 +50,6 @@ export class GPUAdapter {
       if (!(name in this.limits)) throw domException(`requestDevice(): unknown limit ${name}`, 'OperationError')
       requiredLimits[name] = value
     }
-    let device: GPUDevice | null = null
     const ref = { deref: (): GPUDevice | null => null }
     let raw: { id: number; features: string[]; limits: Record<string, number> }
     try {
@@ -58,11 +64,11 @@ export class GPUAdapter {
       rethrow(error)
     }
     this.consumed = true
-    device = new GPUDevice(raw.id, raw.features, raw.limits, this.info, descriptor.label)
+    untrackObject(this)
+    N.webgpuRelease([this[ID]])
+    const device = new GPUDevice(raw.id, raw.features, raw.limits, this.info, descriptor.label)
     if (descriptor.defaultQueue?.label) device.queue.label = descriptor.defaultQueue.label
-    // Weak: native callbacks must not keep the device alive.
-    const weak = new WeakRef(device)
-    ref.deref = () => weak.deref() ?? null
+    bindWeakDeviceEvents(ref, device)
     return device
   }
 }

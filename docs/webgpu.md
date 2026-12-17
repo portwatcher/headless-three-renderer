@@ -216,7 +216,12 @@ five cores busy; see [Scale budgets](./scale-budgets.md#webgpu-path-cost).
 ## Design
 
 Native objects are integer ids in a registry (`engine/webgpu/`); their JavaScript
-wrappers release them when collected. Creation descriptors cross as JSON with GPU
+wrappers release them when collected, and `device.destroy()`, `buffer.destroy()`,
+`texture.destroy()`, and `pool.close()` release native `wgpu` handles and pool
+resources immediately so multi-session servers do not retain GPU memory across
+sessions. WebGPU devices default to `wgpu::MemoryHints::MemoryUsage` to keep
+per-device allocator slabs compact; set `HEADLESS_THREE_MEMORY_HINTS=performance`
+to request larger slabs. Creation descriptors cross as JSON with GPU
 objects replaced by ids, and `wgpu-types`' serde names are the WebGPU enum strings.
 `GPUCommandEncoder`, its passes and `GPURenderBundleEncoder` record 32-bit words in
 JavaScript; `finish()` is the encoder's only native call and replays the stream into

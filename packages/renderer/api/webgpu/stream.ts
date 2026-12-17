@@ -121,7 +121,7 @@ export class Stream {
   }
 
   recycle(): void {
-    if (this.words.length === 1024) pool.push(this.words)
+    if (this.words.length === 1024 && pool.length < 32) pool.push(this.words)
     this.words = new Uint32Array(0)
     this.floats = new Float32Array(0)
     this.length = 0

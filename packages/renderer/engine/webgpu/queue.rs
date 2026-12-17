@@ -15,20 +15,29 @@ use super::resources::{StatusResolver, buffer, device, texture, wait_for_callbac
 pub fn webgpu_queue_submit(device_id: u32, command_buffer_ids: Vec<u32>) -> napi::Result<()> {
     let device = device(device_id)?;
     let mut buffers = Vec::with_capacity(command_buffer_ids.len());
+    let mut invalid = false;
     {
         let mut registry = registry();
         for id in command_buffer_ids {
             match registry.take_command_buffer(id) {
-                Ok(Some(buffer)) => buffers.push(buffer),
+                Ok(Some(buffer)) => {
+                    if !invalid {
+                        buffers.push(buffer);
+                    }
+                }
                 Ok(None) => {
-                    device
-                        .errors
-                        .validation("GPUQueue.submit(): command buffer is invalid or was already submitted");
-                    return Ok(());
+                    invalid = true;
                 }
                 Err(message) => return Err(napi_error(message)),
             }
         }
+    }
+    if invalid {
+        drop(buffers);
+        device
+            .errors
+            .validation("GPUQueue.submit(): command buffer is invalid or was already submitted");
+        return Ok(());
     }
     let index = device.queue.submit(buffers);
     *device.last_submission.lock().unwrap_or_else(|p| p.into_inner()) = Some(index);

@@ -1,12 +1,17 @@
 // WebGPU JavaScript API on the native wgpu (`@headless-three/renderer/webgpu`):
 // semantics that three.js' WebGPURenderer relies on, without three.js.
 import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { after, before, test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 
+const execFileAsync = promisify(execFile)
 const require = createRequire(import.meta.url)
 const webgpu = require('../dist/webgpu/index.js')
+const native = require('../native.js')
 
 let device
 let adapter
@@ -289,4 +294,144 @@ test('prepares textures loaded by the Node loaders for WebGPURenderer', async ()
   assert.ok(texture.image instanceof webgpu.ImageBitmap)
   assert.ok(texture.image.width > 1 && texture.image.height > 1)
   assert.equal(webgpu.prepareTextureImages(gltf.scene), 0, 'already decoded textures are left alone')
+})
+
+test('destroy() immediately releases buffers, textures, devices and child resources', async () => {
+  const baseline = native.webgpuLiveObjectCount()
+  const otherAdapter = await navigator.gpu.requestAdapter()
+  const other = await otherAdapter.requestDevice()
+  assert.equal(native.webgpuLiveObjectCount(), baseline + 1, 'consumed adapter is released when requestDevice() succeeds')
+
+  const buf = other.createBuffer({ size: 256, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST })
+  const tex = other.createTexture({ size: [16, 16], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT })
+  const view = tex.createView()
+  const sampler = other.createSampler()
+  const bgl = other.createBindGroupLayout({
+    entries: [
+      { binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: {} },
+      { binding: 1, visibility: GPUShaderStage.FRAGMENT, sampler: {} },
+    ],
+  })
+  const beforeBindGroup = native.webgpuLiveObjectCount()
+  const bg = other.createBindGroup({
+    layout: bgl,
+    entries: [
+      { binding: 0, resource: tex },
+      { binding: 1, resource: sampler },
+    ],
+  })
+  assert.equal(
+    native.webgpuLiveObjectCount(),
+    beforeBindGroup + 1,
+    'binding a GPUTexture directly does not leak a temporary GPUTextureView',
+  )
+  const module = other.createShaderModule({ code: triangleShader })
+  const pipeline = other.createRenderPipeline({
+    layout: 'auto',
+    vertex: { module, entryPoint: 'vs' },
+    fragment: { module, entryPoint: 'fs', targets: [{ format: 'rgba8unorm' }] },
+  })
+  const querySet = other.createQuerySet({ type: 'occlusion', count: 1 })
+
+  // Explicit buffer/texture/querySet destroy removes them immediately.
+  const beforeExplicitDestroy = native.webgpuLiveObjectCount()
+  const tempBuf = other.createBuffer({ size: 64, usage: GPUBufferUsage.COPY_DST })
+  const tempTex = other.createTexture({ size: [4, 4], format: 'rgba8unorm', usage: GPUTextureUsage.COPY_DST })
+  assert.equal(native.webgpuLiveObjectCount(), beforeExplicitDestroy + 2)
+  tempBuf.destroy()
+  tempTex.destroy()
+  assert.equal(native.webgpuLiveObjectCount(), beforeExplicitDestroy)
+
+  // Command buffers are removed from the registry on submit().
+  const beforeSubmits = native.webgpuLiveObjectCount()
+  for (let i = 0; i < 64; i++) {
+    const enc = other.createCommandEncoder()
+    other.queue.submit([enc.finish()])
+  }
+  assert.equal(native.webgpuLiveObjectCount(), beforeSubmits, 'submitted command buffers do not accumulate')
+
+  // Create a frame pool on the device, capture a frame, close the pool, and destroy the device.
+  const canvas = new webgpu.HeadlessCanvas(16, 16)
+  const ctx = canvas.getContext('webgpu')
+  ctx.configure({ device: other, format: 'rgba8unorm' })
+  const enc = other.createCommandEncoder()
+  const pass = enc.beginRenderPass({
+    colorAttachments: [{ view: ctx.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store' }],
+  })
+  pass.setPipeline(pipeline)
+  pass.setBindGroup(0, other.createBindGroup({
+    layout: pipeline.getBindGroupLayout(0),
+    entries: [{ binding: 0, resource: { buffer: buf } }],
+  }))
+  pass.draw(3)
+  pass.end()
+  other.queue.submit([enc.finish()])
+  const pool = canvas.createFramePool({ format: 'nv12-packed', capacity: 1 })
+  const nv12 = await pool.captureNv12(canvas)
+  assert.equal(nv12.format, 'NV12')
+  pool.close()
+  await assert.rejects(() => pool.captureNv12(canvas), /pool is closed/)
+  ctx.unconfigure()
+
+  other.destroy()
+  assert.equal(native.webgpuLiveObjectCount(), baseline, 'device.destroy() removes the device and all child resources')
+
+  // Destroying child resources after device.destroy() must remain idempotent and never throw.
+  buf.destroy()
+  tex.destroy()
+  querySet.destroy()
+  other.destroy()
+  assert.ok(view && bg)
+  assert.equal((await other.lost).reason, 'destroyed')
+})
+
+test('repeated WebGPU session cycles keep native object count flat and GC collects abandoned devices', async () => {
+  const pkgRoot = fileURLToPath(new URL('..', import.meta.url))
+  const script = `
+    const webgpu = require('./dist/webgpu/index.js')
+    const native = require('./native.js')
+    webgpu.installWebGPUGlobals()
+    async function main() {
+      const start = native.webgpuLiveObjectCount()
+      for (let i = 0; i < 6; i++) {
+        const adapter = await navigator.gpu.requestAdapter()
+        const dev = await adapter.requestDevice()
+        const canvas = new webgpu.HeadlessCanvas(32, 32)
+        const ctx = canvas.getContext('webgpu')
+        ctx.configure({ device: dev, format: 'rgba8unorm' })
+        const enc = dev.createCommandEncoder()
+        const pass = enc.beginRenderPass({
+          colorAttachments: [{ view: ctx.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store' }],
+        })
+        pass.end()
+        dev.queue.submit([enc.finish()])
+        const pool = canvas.createFramePool({ format: 'nv12-packed', capacity: 1 })
+        await pool.captureNv12(canvas)
+        pool.close()
+        ctx.unconfigure()
+        dev.destroy()
+        if (native.webgpuLiveObjectCount() !== start) {
+          throw new Error('leak after cycle ' + i + ': ' + native.webgpuLiveObjectCount())
+        }
+      }
+      // Abandoned unconsumed adapter + un-destroyed device must still be reclaimed on GC.
+      async function allocateAbandoned() {
+        await navigator.gpu.requestAdapter()
+        const adapter = await navigator.gpu.requestAdapter()
+        const abandoned = await adapter.requestDevice()
+        abandoned.createBuffer({ size: 128, usage: GPUBufferUsage.COPY_DST })
+      }
+      await allocateAbandoned()
+      for (let i = 0; i < 6; i++) {
+        global.gc()
+        await new Promise((r) => setTimeout(r, 10))
+      }
+      const end = native.webgpuLiveObjectCount()
+      if (end !== 0) {
+        throw new Error('expected 0 live objects after GC, got ' + end)
+      }
+    }
+    main().catch((err) => { console.error(err); process.exit(1) })
+  `
+  await execFileAsync(process.execPath, ['--expose-gc', '-e', script], { cwd: pkgRoot })
 })

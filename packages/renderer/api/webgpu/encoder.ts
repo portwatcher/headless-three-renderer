@@ -14,7 +14,10 @@ export interface DeviceLike {
   reportValidationError(message: string): void
 }
 
-export class GPUCommandBuffer extends GPUObjectBase {}
+export class GPUCommandBuffer extends GPUObjectBase {
+  /** @internal */
+  submitted = false
+}
 
 interface TexelCopyBufferInfo {
   buffer: GPUObjectBase

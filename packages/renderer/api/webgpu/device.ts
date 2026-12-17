@@ -1,8 +1,8 @@
 // GPUDevice and GPUQueue.
 
-import { GPUObjectBase, ID, bytesOf, extent3d, flushReleased, idOf, origin2d, origin3d } from './base'
+import { GPUObjectBase, ID, bytesOf, extent3d, flushReleased, idOf, origin2d, origin3d, trackObject, untrackObject } from './base'
 import type { Extent3D } from './base'
-import { GPUCommandEncoder, textureInfo } from './encoder'
+import { GPUCommandBuffer, GPUCommandEncoder, textureInfo } from './encoder'
 import {
   GPUDeviceLostInfo,
   GPUPipelineError,
@@ -79,6 +79,8 @@ export class GPUDevice extends EventTarget {
   /** @internal */
   private lostState = false
   /** @internal */
+  private destroyed = false
+  /** @internal */
   private handler: ((event: Event) => void) | null = null
   /** @internal */
   private logged = 0
@@ -95,6 +97,7 @@ export class GPUDevice extends EventTarget {
     this.lost = new Promise((resolve) => {
       this.resolveLost = resolve
     })
+    trackObject(this, id)
   }
 
   /** @internal */
@@ -115,6 +118,7 @@ export class GPUDevice extends EventTarget {
 
   /** @internal */
   reportValidationError(message: string): void {
+    if (this.destroyed) return
     call(() => N.webgpuDeviceReportError(this[ID], 'validation', message))
   }
 
@@ -163,7 +167,9 @@ export class GPUDevice extends EventTarget {
   }
 
   destroy(): void {
-    if (this.lostState) return
+    if (this.destroyed) return
+    this.destroyed = true
+    untrackObject(this)
     call(() => N.webgpuDeviceDestroy(this[ID]))
     this.markLost('destroyed', 'device.destroy() was called')
   }
@@ -220,7 +226,7 @@ export class GPUDevice extends EventTarget {
     const entries = [...descriptor.entries].map((entry) => {
       const resource = entry.resource
       if (resource instanceof GPUSampler) return { binding: entry.binding, sampler: resource[ID] }
-      if (resource instanceof GPUTexture) return { binding: entry.binding, textureView: resource.createView()[ID] }
+      if (resource instanceof GPUTexture) return { binding: entry.binding, texture: resource[ID] }
       if (resource instanceof GPUBuffer) return { binding: entry.binding, buffer: resource[ID] }
       if (resource && typeof resource === 'object' && 'buffer' in resource) {
         return { binding: entry.binding, buffer: idOf(resource.buffer, 'GPUBuffer'), offset: resource.offset ?? 0, size: resource.size }
@@ -331,8 +337,29 @@ export class GPUQueue {
   }
 
   submit(commandBuffers: Iterable<GPUObjectBase>): void {
+    const buffers = [...commandBuffers]
     const ids: number[] = []
-    for (const buffer of commandBuffers) ids.push(idOf(buffer, 'GPUCommandBuffer'))
+    const seen = new Set<number>()
+    let duplicate = false
+    for (const buffer of buffers) {
+      const id = idOf(buffer, 'GPUCommandBuffer')
+      if ((buffer instanceof GPUCommandBuffer && buffer.submitted) || seen.has(id)) {
+        duplicate = true
+      }
+      seen.add(id)
+      ids.push(id)
+    }
+    if (duplicate) {
+      this.device.reportValidationError('GPUQueue.submit(): command buffer is invalid or was already submitted')
+      flushReleased()
+      return
+    }
+    for (const buffer of buffers) {
+      if (buffer instanceof GPUCommandBuffer) {
+        buffer.submitted = true
+        untrackObject(buffer)
+      }
+    }
     call(() => N.webgpuQueueSubmit(this.device[ID], ids))
     flushReleased()
   }

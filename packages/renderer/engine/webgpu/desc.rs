@@ -188,6 +188,7 @@ pub(super) struct BindGroupEntry {
     pub size: Option<u64>,
     pub sampler: Option<Id>,
     pub texture_view: Option<Id>,
+    pub texture: Option<Id>,
 }
 
 #[derive(Deserialize)]

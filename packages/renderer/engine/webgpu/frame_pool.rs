@@ -20,9 +20,11 @@ pub fn webgpu_create_frame_pool(
 ) -> napi::Result<NativeGpuFramePool> {
     let options = parse_pool_options(options)?;
     let entry = device(device_id)?;
-    let context = match entry.media.get() {
-        Some(context) => Arc::clone(context),
-        None => {
+    let context = {
+        let mut slot = entry.media.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(context) = slot.as_ref() {
+            Arc::clone(context)
+        } else {
             let worker = MediaWorker::new().map_err(|error| napi_error(error.to_string()))?;
             let context = Arc::new(MediaContext {
                 device: entry.device.clone(),
@@ -33,7 +35,8 @@ pub fn webgpu_create_frame_pool(
                 i420_planes_supported: entry.media_support[1],
                 p010_planes_supported: entry.media_support[2],
             });
-            Arc::clone(entry.media.get_or_init(|| context))
+            *slot = Some(Arc::clone(&context));
+            context
         }
     };
     GpuFramePool::for_context(context, options)

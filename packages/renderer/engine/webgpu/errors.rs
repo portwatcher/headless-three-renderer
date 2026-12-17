@@ -134,6 +134,10 @@ impl ErrorSink {
         self.emit(payload.to_string());
     }
 
+    pub fn clear_events(&self) {
+        self.events.lock().unwrap_or_else(|p| p.into_inner()).take();
+    }
+
     fn emit(&self, payload: String) {
         let events = self.events.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(callback) = events.as_ref() {

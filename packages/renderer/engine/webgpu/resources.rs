@@ -1,6 +1,7 @@
 //! Buffers (with asynchronous mapping), textures, views, samplers, query sets,
 //! error scopes and object release.
 
+use std::collections::HashSet;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
@@ -9,7 +10,7 @@ use napi::{Env, JsValue};
 use napi_derive::napi;
 
 use super::desc::{
-    BufferDescriptor, QuerySetDescriptor, SamplerDescriptor, TextureDescriptor,
+    BufferDescriptor, Id, QuerySetDescriptor, SamplerDescriptor, TextureDescriptor,
     TextureViewDescriptor, parse,
 };
 use super::errors::ErrorKind;
@@ -32,17 +33,41 @@ pub(super) fn texture(id: u32) -> napi::Result<Arc<TextureEntry>> {
     registry().texture(id).cloned().map_err(napi_error)
 }
 
+fn clamp_external_bytes(bytes: u64) -> i64 {
+    bytes.min(i64::MAX as u64) as i64
+}
+
+fn estimate_texture_bytes(desc: &TextureDescriptor) -> i64 {
+    let (block_w, block_h) = desc.format.block_dimensions();
+    let block_bytes = desc.format.block_copy_size(None).unwrap_or(4) as u64;
+    let width_blocks = desc.size.width.max(1).div_ceil(block_w.max(1)) as u64;
+    let height_blocks = desc.size.height.max(1).div_ceil(block_h.max(1)) as u64;
+    let layers = desc.size.depth_or_array_layers.max(1) as u64;
+    let samples = desc.sample_count.max(1) as u64;
+    let base = width_blocks
+        .saturating_mul(height_blocks)
+        .saturating_mul(layers)
+        .saturating_mul(samples)
+        .saturating_mul(block_bytes);
+    let total = if desc.mip_level_count > 1 {
+        base.saturating_add(base / 3)
+    } else {
+        base
+    };
+    clamp_external_bytes(total)
+}
+
 #[napi]
-pub fn webgpu_create_buffer(device_id: u32, descriptor_json: String) -> napi::Result<u32> {
+pub fn webgpu_create_buffer(env: Env, device_id: u32, descriptor_json: String) -> napi::Result<u32> {
     let desc: BufferDescriptor = parse(&descriptor_json, "GPUBufferDescriptor").map_err(napi_error)?;
     let device = device(device_id)?;
     let Some(usage) = wgpu::BufferUsages::from_bits(desc.usage) else {
         device.errors.validation(format!("invalid GPUBufferUsage bits {:#x}", desc.usage));
-        return create_invalid_buffer(&device, desc.size);
+        return create_invalid_buffer(device_id, &device, desc.size);
     };
     if desc.size > device.limits.max_buffer_size {
         device.errors.report(ErrorKind::OutOfMemory, format!("buffer size {} exceeds maxBufferSize", desc.size));
-        return create_invalid_buffer(&device, 4);
+        return create_invalid_buffer(device_id, &device, 4);
     }
     let buffer = device.device.create_buffer(&wgpu::BufferDescriptor {
         label: label(&desc.label),
@@ -50,14 +75,23 @@ pub fn webgpu_create_buffer(device_id: u32, descriptor_json: String) -> napi::Re
         usage,
         mapped_at_creation: desc.mapped_at_creation,
     });
-    Ok(registry().insert(Resource::Buffer(Arc::new(BufferEntry {
-        buffer,
-        device,
-        size: desc.size,
-    }))))
+    let external_bytes = clamp_external_bytes(desc.size);
+    let id = registry().insert_owned(
+        device_id,
+        external_bytes,
+        Resource::Buffer(Arc::new(BufferEntry {
+            buffer,
+            device,
+            size: desc.size,
+        })),
+    );
+    if external_bytes > 0 {
+        let _ = env.adjust_external_memory(external_bytes);
+    }
+    Ok(id)
 }
 
-fn create_invalid_buffer(device: &Arc<DeviceEntry>, size: u64) -> napi::Result<u32> {
+fn create_invalid_buffer(device_id: Id, device: &Arc<DeviceEntry>, size: u64) -> napi::Result<u32> {
     // An error object: a destroyed buffer, so every later use is a validation error.
     let buffer = device.device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("invalid buffer"),
@@ -66,11 +100,15 @@ fn create_invalid_buffer(device: &Arc<DeviceEntry>, size: u64) -> napi::Result<u
         mapped_at_creation: false,
     });
     buffer.destroy();
-    Ok(registry().insert(Resource::Buffer(Arc::new(BufferEntry {
-        buffer,
-        device: Arc::clone(device),
-        size,
-    }))))
+    Ok(registry().insert_owned(
+        device_id,
+        0,
+        Resource::Buffer(Arc::new(BufferEntry {
+            buffer,
+            device: Arc::clone(device),
+            size,
+        })),
+    ))
 }
 
 /// Resolves with 0 when mapped, 1 when the map failed or was aborted.
@@ -187,13 +225,24 @@ pub fn webgpu_buffer_unmap(buffer_id: u32) -> napi::Result<()> {
 }
 
 #[napi]
-pub fn webgpu_buffer_destroy(buffer_id: u32) -> napi::Result<()> {
-    buffer(buffer_id)?.buffer.destroy();
+pub fn webgpu_buffer_destroy(env: Env, buffer_id: u32) -> napi::Result<()> {
+    let removed = registry().remove_entry(buffer_id);
+    if let Some(entry) = removed {
+        if entry.external_bytes > 0 {
+            let _ = env.adjust_external_memory(-entry.external_bytes);
+        }
+        if let Resource::Buffer(buffer_entry) = entry.resource {
+            let dev = buffer_entry.device.device.clone();
+            buffer_entry.buffer.destroy();
+            drop(buffer_entry);
+            let _ = dev.poll(wgpu::PollType::Poll);
+        }
+    }
     Ok(())
 }
 
 #[napi]
-pub fn webgpu_create_texture(device_id: u32, descriptor_json: String) -> napi::Result<u32> {
+pub fn webgpu_create_texture(env: Env, device_id: u32, descriptor_json: String) -> napi::Result<u32> {
     let desc: TextureDescriptor = parse(&descriptor_json, "GPUTextureDescriptor").map_err(napi_error)?;
     let device = device(device_id)?;
     let usage = wgpu::TextureUsages::from_bits(desc.usage).unwrap_or_else(|| {
@@ -210,16 +259,41 @@ pub fn webgpu_create_texture(device_id: u32, descriptor_json: String) -> napi::R
         usage,
         view_formats: &desc.view_formats,
     });
-    Ok(registry().insert(Resource::Texture(Arc::new(TextureEntry {
-        texture,
-        device,
-        format: desc.format,
-    }))))
+    let external_bytes = if usage.is_empty() {
+        0
+    } else {
+        estimate_texture_bytes(&desc)
+    };
+    let id = registry().insert_owned(
+        device_id,
+        external_bytes,
+        Resource::Texture(Arc::new(TextureEntry {
+            texture,
+            device,
+            device_id,
+            format: desc.format,
+        })),
+    );
+    if external_bytes > 0 {
+        let _ = env.adjust_external_memory(external_bytes);
+    }
+    Ok(id)
 }
 
 #[napi]
-pub fn webgpu_texture_destroy(texture_id: u32) -> napi::Result<()> {
-    texture(texture_id)?.texture.destroy();
+pub fn webgpu_texture_destroy(env: Env, texture_id: u32) -> napi::Result<()> {
+    let removed = registry().remove_entry(texture_id);
+    if let Some(entry) = removed {
+        if entry.external_bytes > 0 {
+            let _ = env.adjust_external_memory(-entry.external_bytes);
+        }
+        if let Resource::Texture(texture_entry) = entry.resource {
+            let dev = texture_entry.device.device.clone();
+            texture_entry.texture.destroy();
+            drop(texture_entry);
+            let _ = dev.poll(wgpu::PollType::Poll);
+        }
+    }
     Ok(())
 }
 
@@ -242,7 +316,7 @@ pub fn webgpu_create_view(texture_id: u32, descriptor_json: String) -> napi::Res
         base_array_layer: desc.base_array_layer,
         array_layer_count: desc.array_layer_count,
     });
-    Ok(registry().insert(Resource::View(view)))
+    Ok(registry().insert_owned(entry.device_id, 0, Resource::View(view)))
 }
 
 #[napi]
@@ -263,7 +337,7 @@ pub fn webgpu_create_sampler(device_id: u32, descriptor_json: String) -> napi::R
         anisotropy_clamp: desc.max_anisotropy,
         border_color: None,
     });
-    Ok(registry().insert(Resource::Sampler(sampler)))
+    Ok(registry().insert_owned(device_id, 0, Resource::Sampler(sampler)))
 }
 
 #[napi]
@@ -280,24 +354,85 @@ pub fn webgpu_create_query_set(device_id: u32, descriptor_json: String) -> napi:
         ty,
         count: desc.count,
     });
-    Ok(registry().insert(Resource::QuerySet(QuerySetEntry { query_set })))
+    Ok(registry().insert_owned(device_id, 0, Resource::QuerySet(QuerySetEntry { query_set })))
 }
 
 #[napi]
 pub fn webgpu_query_set_destroy(query_set_id: u32) -> napi::Result<()> {
     // wgpu has no explicit QuerySet::destroy; dropping our handle releases it once idle.
-    registry().remove(query_set_id);
+    let removed = registry().remove(query_set_id);
+    drop(removed);
     Ok(())
+}
+
+fn destroy_device_entry(device: Arc<DeviceEntry>, children: Vec<Resource>) {
+    // wgpu reports the loss through the callback; make sure JavaScript hears it once,
+    // then clear the weak TSFN so no JS references remain pinned to the destroyed device.
+    device.errors.mark_lost("destroyed", "device.destroy() was called");
+    device.errors.clear_events();
+    let media = device.media.lock().unwrap_or_else(|p| p.into_inner()).take();
+    device
+        .last_submission
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .take();
+    device
+        .frames
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .clear();
+    // Drop child resources and MediaContext first so their wgpu handles release before
+    // polling and dropping the device handle itself.
+    drop(children);
+    drop(media);
+    device.device.destroy();
+    let _ = device.device.poll(wgpu::PollType::Poll);
+    drop(device);
 }
 
 /// Drops the registry references of objects that JavaScript no longer holds.
 #[napi]
-pub fn webgpu_release(ids: Vec<u32>) {
-    let removed: Vec<Resource> = {
-        let mut registry = registry();
-        ids.into_iter().filter_map(|id| registry.remove(id)).collect()
+pub fn webgpu_release(env: Env, ids: Vec<u32>) {
+    let mut removed: Vec<Resource> = Vec::new();
+    let mut destroyed_devices: Vec<(Arc<DeviceEntry>, Vec<Resource>)> = Vec::new();
+    let mut poll_device_ids: HashSet<Id> = HashSet::new();
+    let mut freed_bytes: i64 = 0;
+    let live_devices: Vec<Arc<DeviceEntry>> = {
+        let mut reg = registry();
+        for id in ids {
+            if reg.is_device(id) {
+                let (device, children, bytes) = reg.remove_device(id);
+                freed_bytes = freed_bytes.saturating_add(bytes);
+                if let Some(device) = device {
+                    destroyed_devices.push((device, children));
+                } else {
+                    removed.extend(children);
+                }
+                continue;
+            }
+            if let Some(entry) = reg.remove_entry(id) {
+                freed_bytes = freed_bytes.saturating_add(entry.external_bytes);
+                if let Some(owner) = entry.owner_device {
+                    poll_device_ids.insert(owner);
+                }
+                removed.push(entry.resource);
+            }
+        }
+        poll_device_ids
+            .into_iter()
+            .filter_map(|id| reg.device(id).ok().cloned())
+            .collect()
     };
+    if freed_bytes > 0 {
+        let _ = env.adjust_external_memory(-freed_bytes);
+    }
     drop(removed);
+    for (device, children) in destroyed_devices {
+        destroy_device_entry(device, children);
+    }
+    for device in live_devices {
+        let _ = device.device.poll(wgpu::PollType::Poll);
+    }
 }
 
 #[napi]
@@ -339,11 +474,16 @@ pub fn webgpu_create_invalid_command_buffer() -> u32 {
 }
 
 #[napi]
-pub fn webgpu_device_destroy(device_id: u32) -> napi::Result<()> {
-    let device = device(device_id)?;
-    device.device.destroy();
-    // wgpu reports the loss through the callback; make sure JavaScript hears it once.
-    device.errors.mark_lost("destroyed", "device.destroy() was called");
+pub fn webgpu_device_destroy(env: Env, device_id: u32) -> napi::Result<()> {
+    let (device, children, freed_bytes) = registry().remove_device(device_id);
+    if freed_bytes > 0 {
+        let _ = env.adjust_external_memory(-freed_bytes);
+    }
+    if let Some(device) = device {
+        destroy_device_entry(device, children);
+    } else {
+        drop(children);
+    }
     Ok(())
 }
 

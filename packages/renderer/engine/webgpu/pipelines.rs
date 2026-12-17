@@ -20,7 +20,7 @@ pub fn webgpu_create_shader_module(device_id: u32, label_text: Option<String>, c
         label: label_text.as_deref(),
         source: wgpu::ShaderSource::Wgsl(code.into()),
     });
-    Ok(registry().insert(Resource::ShaderModule(module)))
+    Ok(registry().insert_owned(device_id, 0, Resource::ShaderModule(module)))
 }
 
 /// `GPUShaderModule.getCompilationInfo()` messages as JSON.
@@ -138,7 +138,7 @@ pub fn webgpu_create_bind_group_layout(device_id: u32, descriptor_json: String) 
         label: label(&desc.label),
         entries: &entries,
     });
-    Ok(registry().insert(Resource::BindGroupLayout(layout)))
+    Ok(registry().insert_owned(device_id, 0, Resource::BindGroupLayout(layout)))
 }
 
 #[napi]
@@ -160,7 +160,7 @@ pub fn webgpu_create_pipeline_layout(device_id: u32, descriptor_json: String) ->
         bind_group_layouts: &refs,
         immediate_size: 0,
     });
-    Ok(registry.insert(Resource::PipelineLayout(layout)))
+    Ok(registry.insert_owned(device_id, 0, Resource::PipelineLayout(layout)))
 }
 
 #[napi]
@@ -191,6 +191,9 @@ pub fn webgpu_create_bind_group(device_id: u32, descriptor_json: String) -> napi
             Owned::Sampler(registry.sampler(id).map_err(napi_error)?.clone())
         } else if let Some(id) = entry.texture_view {
             Owned::View(registry.view(id).map_err(napi_error)?.clone())
+        } else if let Some(id) = entry.texture {
+            let texture = registry.texture(id).map_err(napi_error)?;
+            Owned::View(texture.texture.create_view(&wgpu::TextureViewDescriptor::default()))
         } else {
             device.errors.validation(format!("bind group entry {} has no resource", entry.binding));
             continue;
@@ -217,7 +220,7 @@ pub fn webgpu_create_bind_group(device_id: u32, descriptor_json: String) -> napi
         layout: &layout,
         entries: &entries,
     });
-    Ok(registry.insert(Resource::BindGroup(group)))
+    Ok(registry.insert_owned(device_id, 0, Resource::BindGroup(group)))
 }
 
 fn constants(stage: &ProgrammableStage) -> Vec<(&str, f64)> {
@@ -385,7 +388,7 @@ pub fn webgpu_create_render_pipeline(device_id: u32, descriptor_json: String, ca
             multiview_mask: None,
             cache: None,
         });
-        Ok(registry.insert(Resource::RenderPipeline(pipeline)))
+        Ok(registry.insert_owned(device_id, 0, Resource::RenderPipeline(pipeline)))
     })
 }
 
@@ -410,7 +413,7 @@ pub fn webgpu_create_compute_pipeline(device_id: u32, descriptor_json: String, c
             },
             cache: None,
         });
-        Ok(registry.insert(Resource::ComputePipeline(pipeline)))
+        Ok(registry.insert_owned(device_id, 0, Resource::ComputePipeline(pipeline)))
     })
 }
 
@@ -418,10 +421,11 @@ pub fn webgpu_create_compute_pipeline(device_id: u32, descriptor_json: String, c
 #[napi]
 pub fn webgpu_pipeline_bind_group_layout(pipeline_id: u32, compute: bool, index: u32) -> napi::Result<u32> {
     let mut registry = registry();
+    let owner = registry.owner_device(pipeline_id);
     let layout = if compute {
         registry.compute_pipeline(pipeline_id).map_err(napi_error)?.get_bind_group_layout(index)
     } else {
         registry.render_pipeline(pipeline_id).map_err(napi_error)?.get_bind_group_layout(index)
     };
-    Ok(registry.insert(Resource::BindGroupLayout(layout)))
+    Ok(registry.insert_with_owner(owner, 0, Resource::BindGroupLayout(layout)))
 }

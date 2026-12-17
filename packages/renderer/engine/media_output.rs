@@ -205,9 +205,9 @@ impl NativeGpuMediaFrameLease {
             napi::Error::from_reason("GPU media frame lease has been released".to_owned())
         })?;
         let job = frame.begin_plane_readback().map_err(to_napi_error)?;
+        let worker = frame.worker().map_err(to_napi_error)?;
         let (deferred, promise) = env.create_deferred()?;
-        frame
-            .worker()
+        worker
             .schedule(move || {
                 let result = job
                     .complete()
@@ -283,6 +283,9 @@ impl NativeGpuFramePool {
     }
 
     fn capture_source(&self, texture_id: u32) -> napi::Result<wgpu::Texture> {
+        if self.pool.stats().closed {
+            return Err(napi::Error::from_reason("GPU frame pool is closed".to_owned()));
+        }
         let Some(device) = &self.capture_device else {
             return Err(napi::Error::from_reason(
                 "this frame pool renders scenes; create a WebGPU frame pool to capture textures",
@@ -323,10 +326,10 @@ impl NativeGpuFramePool {
         let reservation = reservation.reservation.take().ok_or_else(|| {
             napi::Error::from_reason("GPU frame reservation has already been consumed".to_owned())
         })?;
+        let worker = self.pool.worker().map_err(to_napi_error)?;
         let (deferred, promise) = env.create_deferred()?;
         let pool = Arc::clone(&self.pool);
-        self.pool
-            .worker()
+        worker
             .schedule(move || {
                 let result = pool
                     .render_reserved(reservation, &scene, &camera)
@@ -381,10 +384,10 @@ impl NativeGpuFramePool {
         let reservation = reservation.reservation.take().ok_or_else(|| {
             napi::Error::from_reason("GPU frame reservation has already been consumed".to_owned())
         })?;
+        let worker = self.pool.worker().map_err(to_napi_error)?;
         let (deferred, promise) = env.create_deferred()?;
         let pool = Arc::clone(&self.pool);
-        self.pool
-            .worker()
+        worker
             .schedule(move || {
                 let result = pool
                     .capture_reserved(reservation, &source)
@@ -439,10 +442,10 @@ impl NativeGpuFramePool {
         } else {
             "NV12"
         };
+        let worker = self.pool.worker().map_err(to_napi_error)?;
         let (deferred, promise) = env.create_deferred()?;
         let pool = Arc::clone(&self.pool);
-        self.pool
-            .worker()
+        worker
             .schedule(move || {
                 let result = job(&pool, reservation, &mut data)
                     .map(|layout| NativeCpuI420Frame {
@@ -471,7 +474,8 @@ impl NativeGpuFramePool {
     }
 
     #[napi]
-    pub fn close(&self) {
+    pub fn close(&mut self) {
+        self.capture_device = None;
         self.pool.close();
     }
 }

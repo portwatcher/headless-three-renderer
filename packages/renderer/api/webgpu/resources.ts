@@ -1,7 +1,7 @@
 // GPUBuffer (with the WebGPU mapping state machine), GPUTexture and the other
 // resource objects.
 
-import { GPUObjectBase, ID } from './base'
+import { GPUObjectBase, ID, untrackObject } from './base'
 import { GPUCompilationInfo, GPUCompilationMessage, GPUMapMode, call, domException } from './errors'
 import { N } from './native'
 
@@ -177,6 +177,7 @@ export class GPUBuffer extends GPUObjectBase {
       this.state = 'unmapped'
     }
     this.destroyed = true
+    untrackObject(this)
     call(() => N.webgpuBufferDestroy(this[ID]))
   }
 }
@@ -242,6 +243,7 @@ export class GPUTexture extends GPUObjectBase {
   destroy(): void {
     if (this.destroyed) return
     this.destroyed = true
+    untrackObject(this)
     call(() => N.webgpuTextureDestroy(this[ID]))
   }
 }
@@ -277,6 +279,8 @@ export class GPUComputePipeline extends GPUObjectBase {
 export class GPUQuerySet extends GPUObjectBase {
   readonly type: 'occlusion' | 'timestamp'
   readonly count: number
+  /** @internal */
+  private destroyed = false
 
   /** @internal */
   constructor(id: number, descriptor: { type: 'occlusion' | 'timestamp'; count: number; label?: string }) {
@@ -286,6 +290,9 @@ export class GPUQuerySet extends GPUObjectBase {
   }
 
   destroy(): void {
+    if (this.destroyed) return
+    this.destroyed = true
+    untrackObject(this)
     call(() => N.webgpuQuerySetDestroy(this[ID]))
   }
 }

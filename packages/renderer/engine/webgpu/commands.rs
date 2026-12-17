@@ -119,7 +119,7 @@ pub fn webgpu_encoder_finish(
             None
         }
     };
-    Ok(registry.insert(Resource::CommandBuffer(buffer)))
+    Ok(registry.insert_owned(device_id, 0, Resource::CommandBuffer(buffer)))
 }
 
 fn string<'a>(strings: &'a [String], index: u32) -> Result<&'a str, String> {

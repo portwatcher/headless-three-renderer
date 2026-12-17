@@ -18,8 +18,16 @@ function flushSoon(): void {
 
 const finalizer = new FinalizationRegistry<number>((id) => {
   released.push(id)
-  if (released.length > 256) flushSoon()
+  flushSoon()
 })
+
+export function trackObject(target: object, id: number): void {
+  finalizer.register(target, id, target)
+}
+
+export function untrackObject(target: object): void {
+  finalizer.unregister(target)
+}
 
 export function flushReleased(): void {
   if (released.length === 0) return
@@ -37,7 +45,7 @@ export class GPUObjectBase {
   constructor(id: number, label?: string, track = true) {
     this[ID] = id
     this.label = label ?? ''
-    if (track) finalizer.register(this, id, this)
+    if (track) trackObject(this, id)
   }
 }
 

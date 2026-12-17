@@ -27,21 +27,28 @@ pub struct GpuFramePoolStats {
 }
 
 struct PoolSlot {
-    pub(super) resources: MediaFrameResources,
+    pub(super) resources: Option<MediaFrameResources>,
     leased: bool,
     uses: u64,
     retired: bool,
 }
 
+struct PoolRuntime {
+    context: Arc<MediaContext>,
+    /// `None` for pools that capture textures instead of rendering scenes.
+    renderer: Option<Arc<GpuRenderer>>,
+    converter: MediaConverter,
+}
+
 struct PoolInner {
     slots: Vec<PoolSlot>,
     stats: GpuFramePoolStats,
+    runtime: Option<Arc<PoolRuntime>>,
 }
 
 struct PoolState {
     options: GpuFramePoolOptions,
     inner: Mutex<PoolInner>,
-    worker: Arc<MediaWorker>,
 }
 
 /// What a frame pool needs from a device: the scene renderer provides one, and so
@@ -71,18 +78,16 @@ impl GpuRenderer {
 }
 
 pub struct GpuFramePool {
-    context: Arc<MediaContext>,
-    /// `None` for pools that capture textures instead of rendering scenes.
-    renderer: Option<Arc<GpuRenderer>>,
     state: Arc<PoolState>,
-    converter: MediaConverter,
 }
 
 pub struct MediaFrame {
-    pub(super) context: Arc<MediaContext>,
+    pub(super) context: Option<Arc<MediaContext>>,
     state: Arc<PoolState>,
     slot: Option<usize>,
-    pub(super) resources: MediaFrameResources,
+    pub(super) resources: Option<MediaFrameResources>,
+    width: u32,
+    height: u32,
     backend: wgpu::Backend,
     format: MediaOutputFormat,
     sequence: u64,
@@ -93,7 +98,7 @@ pub struct MediaFrame {
 pub struct FrameReservation {
     state: Arc<PoolState>,
     slot: Option<usize>,
-    resources: MediaFrameResources,
+    resources: Option<MediaFrameResources>,
     sequence: u64,
 }
 
@@ -125,7 +130,7 @@ impl GpuFramePool {
         let mut slots = Vec::with_capacity(options.capacity as usize);
         for _ in 0..options.capacity {
             slots.push(PoolSlot {
-                resources: create_resources(&context.device, options),
+                resources: Some(create_resources(&context.device, options)),
                 leased: false,
                 uses: 0,
                 retired: false,
@@ -137,17 +142,29 @@ impl GpuFramePool {
             allocations: options.capacity as u64,
             ..Default::default()
         };
-        let worker = Arc::clone(&context.worker);
-        Ok(Arc::new(Self {
+        let runtime = Arc::new(PoolRuntime {
             context,
             renderer,
+            converter,
+        });
+        Ok(Arc::new(Self {
             state: Arc::new(PoolState {
                 options,
-                inner: Mutex::new(PoolInner { slots, stats }),
-                worker,
+                inner: Mutex::new(PoolInner {
+                    slots,
+                    stats,
+                    runtime: Some(runtime),
+                }),
             }),
-            converter,
         }))
+    }
+
+    fn runtime(&self) -> Result<Arc<PoolRuntime>> {
+        self.state
+            .lock()
+            .runtime
+            .clone()
+            .ok_or_else(|| anyhow!("GPU frame pool is closed"))
     }
 
     pub fn render(&self, scene: &RenderScene, camera: &Camera) -> Result<Option<MediaFrame>> {
@@ -163,14 +180,16 @@ impl GpuFramePool {
         scene: &RenderScene,
         camera: &Camera,
     ) -> Result<MediaFrame> {
-        let renderer = self.scene_renderer()?;
+        let runtime = self.runtime()?;
+        let renderer = Self::scene_renderer(&runtime)?;
         let mut camera = camera.clone();
         camera.width = Some(self.state.options.width);
         camera.height = Some(self.state.options.height);
-        self.frame_into(reservation, |resources| {
+        self.frame_into(&runtime, reservation, |resources| {
             let mut encode_conversion = |encoder: &mut wgpu::CommandEncoder| {
-                self.converter
-                    .encode(&self.context.device, encoder, resources, false)
+                runtime
+                    .converter
+                    .encode(&runtime.context.device, encoder, resources, false)
             };
             renderer.render_gpu_frame_into(scene, &camera, &resources.rgba, &mut encode_conversion)
         })
@@ -179,17 +198,21 @@ impl GpuFramePool {
     /// Copies `source` (an RGBA8 texture of the pool's size on the pool's device) into
     /// a reserved slot and converts it, in one submission and without CPU readback.
     pub fn capture_reserved(&self, reservation: FrameReservation, source: &wgpu::Texture) -> Result<MediaFrame> {
-        self.frame_into(reservation, |resources| self.submit_capture(resources, source, false))
+        let runtime = self.runtime()?;
+        self.frame_into(&runtime, reservation, |resources| {
+            Self::submit_capture(&runtime, resources, source, false)
+        })
     }
 
-    fn scene_renderer(&self) -> Result<&Arc<GpuRenderer>> {
-        self.renderer
+    fn scene_renderer(runtime: &PoolRuntime) -> Result<&Arc<GpuRenderer>> {
+        runtime
+            .renderer
             .as_ref()
             .ok_or_else(|| anyhow!("this frame pool captures WebGPU frames; it does not render scenes"))
     }
 
     fn submit_capture(
-        &self,
+        runtime: &PoolRuntime,
         resources: &MediaFrameResources,
         source: &wgpu::Texture,
         packed: bool,
@@ -207,7 +230,7 @@ impl GpuFramePool {
         if source.format().remove_srgb_suffix() != wgpu::TextureFormat::Rgba8Unorm {
             bail!("captured frames must be rgba8unorm or rgba8unorm-srgb, not {:?}", source.format())
         }
-        let mut encoder = self
+        let mut encoder = runtime
             .context
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -218,13 +241,15 @@ impl GpuFramePool {
             resources.rgba.as_image_copy(),
             size,
         );
-        self.converter
-            .encode(&self.context.device, &mut encoder, resources, packed)?;
-        Ok(self.context.queue.submit([encoder.finish()]))
+        runtime
+            .converter
+            .encode(&runtime.context.device, &mut encoder, resources, packed)?;
+        Ok(runtime.context.queue.submit([encoder.finish()]))
     }
 
     fn frame_into(
         &self,
+        runtime: &PoolRuntime,
         mut reservation: FrameReservation,
         submit: impl FnOnce(&MediaFrameResources) -> Result<wgpu::SubmissionIndex>,
     ) -> Result<MediaFrame> {
@@ -235,19 +260,25 @@ impl GpuFramePool {
             bail!("GPU frame reservation belongs to another pool")
         }
         let slot_index = reservation.slot.take().expect("live frame reservation");
-        let resources = reservation.resources.clone();
-        let result = submit(&resources).and_then(|submission| self.wait_for_media_completion(submission));
+        let resources = reservation.resources.take().expect("live reservation resources");
+        let result = submit(&resources)
+            .and_then(|submission| Self::wait_for_media_completion(&runtime.context, submission));
         if let Err(error) = result {
+            drop(resources);
             self.state.release(slot_index, false);
             return Err(error);
         }
         self.state.completed();
+        let width = resources.width;
+        let height = resources.height;
         Ok(MediaFrame {
-            context: Arc::clone(&self.context),
+            context: Some(Arc::clone(&runtime.context)),
             state: Arc::clone(&self.state),
             slot: Some(slot_index),
-            resources,
-            backend: self.context.backend,
+            resources: Some(resources),
+            width,
+            height,
+            backend: runtime.context.backend,
             format: self.state.options.format,
             sequence: reservation.sequence,
             external_use_pending: false,
@@ -263,7 +294,7 @@ impl GpuFramePool {
         let Some(index) = inner
             .slots
             .iter()
-            .position(|slot| !slot.leased && !slot.retired)
+            .position(|slot| !slot.leased && !slot.retired && slot.resources.is_some())
         else {
             match self.state.options.overflow {
                 OverflowPolicy::DropNewest => {
@@ -281,7 +312,13 @@ impl GpuFramePool {
             let slot = &mut inner.slots[index];
             slot.leased = true;
             slot.uses += 1;
-            (slot.resources.clone(), slot.uses > 1)
+            (
+                slot.resources
+                    .as_ref()
+                    .expect("unclosed pool slot has resources")
+                    .clone(),
+                slot.uses > 1,
+            )
         };
         if reused {
             inner.stats.reused += 1;
@@ -293,7 +330,7 @@ impl GpuFramePool {
         Ok(Some(FrameReservation {
             state: Arc::clone(&self.state),
             slot: Some(index),
-            resources,
+            resources: Some(resources),
             sequence,
         }))
     }
@@ -303,15 +340,15 @@ impl GpuFramePool {
     }
 
     pub fn close(&self) {
-        self.state.lock().stats.closed = true;
+        self.state.close();
     }
 
     pub fn options(&self) -> GpuFramePoolOptions {
         self.state.options
     }
 
-    pub(crate) fn worker(&self) -> &MediaWorker {
-        &self.state.worker
+    pub(crate) fn worker(&self) -> Result<Arc<MediaWorker>> {
+        Ok(Arc::clone(&self.runtime()?.context.worker))
     }
 
     pub fn packed_layout(&self) -> Result<PackedYuvLayout> {
@@ -335,14 +372,16 @@ impl GpuFramePool {
         camera: &Camera,
         output: &mut [u8],
     ) -> Result<PackedYuvLayout> {
-        let renderer = self.scene_renderer()?;
+        let runtime = self.runtime()?;
+        let renderer = Self::scene_renderer(&runtime)?;
         let mut camera = camera.clone();
         camera.width = Some(self.state.options.width);
         camera.height = Some(self.state.options.height);
-        self.packed_into(reservation, output, |resources| {
+        self.packed_into(&runtime, reservation, output, |resources| {
             let mut encode_conversion = |encoder: &mut wgpu::CommandEncoder| {
-                self.converter
-                    .encode(&self.context.device, encoder, resources, true)
+                runtime
+                    .converter
+                    .encode(&runtime.context.device, encoder, resources, true)
             };
             renderer.render_gpu_frame_into(scene, &camera, &resources.rgba, &mut encode_conversion)
         })
@@ -356,11 +395,15 @@ impl GpuFramePool {
         source: &wgpu::Texture,
         output: &mut [u8],
     ) -> Result<PackedYuvLayout> {
-        self.packed_into(reservation, output, |resources| self.submit_capture(resources, source, true))
+        let runtime = self.runtime()?;
+        self.packed_into(&runtime, reservation, output, |resources| {
+            Self::submit_capture(&runtime, resources, source, true)
+        })
     }
 
     fn packed_into(
         &self,
+        runtime: &PoolRuntime,
         mut reservation: FrameReservation,
         output: &mut [u8],
         submit: impl FnOnce(&MediaFrameResources) -> Result<wgpu::SubmissionIndex>,
@@ -377,7 +420,7 @@ impl GpuFramePool {
             )
         }
         let slot_index = reservation.slot.take().expect("live frame reservation");
-        let resources = reservation.resources.clone();
+        let resources = reservation.resources.take().expect("live reservation resources");
 
         let result = (|| {
             let submission = submit(&resources)?;
@@ -391,7 +434,7 @@ impl GpuFramePool {
                 .map_async(wgpu::MapMode::Read, move |result| {
                     let _ = sender.send(result);
                 });
-            self.wait_for_media_completion(submission)?;
+            Self::wait_for_media_completion(&runtime.context, submission)?;
             receiver
                 .recv()
                 .map_err(|_| anyhow!("packed video readback callback was not delivered"))?
@@ -403,6 +446,7 @@ impl GpuFramePool {
             Ok(())
         })();
 
+        drop(resources);
         if let Err(error) = result {
             self.state.release(slot_index, false);
             return Err(error);
@@ -412,8 +456,11 @@ impl GpuFramePool {
         Ok(layout)
     }
 
-    fn wait_for_media_completion(&self, submission: wgpu::SubmissionIndex) -> Result<()> {
-        self.context
+    fn wait_for_media_completion(
+        context: &MediaContext,
+        submission: wgpu::SubmissionIndex,
+    ) -> Result<()> {
+        context
             .device
             .poll(wgpu::PollType::Wait {
                 submission_index: Some(submission),
@@ -441,33 +488,91 @@ impl PoolState {
         self.lock().stats.completed += 1;
     }
 
-    fn release(&self, index: usize, count_reuse: bool) {
-        let mut inner = self.lock();
-        if !inner.slots[index].leased {
-            return;
+    fn close(&self) {
+        let (dropped_resources, dropped_runtime, poll_device) = {
+            let mut inner = self.lock();
+            inner.stats.closed = true;
+            let mut resources = Vec::new();
+            for slot in &mut inner.slots {
+                if !slot.leased {
+                    if let Some(res) = slot.resources.take() {
+                        resources.push(res);
+                    }
+                }
+            }
+            let runtime = if inner.stats.in_flight == 0 {
+                inner.runtime.take()
+            } else {
+                None
+            };
+            let poll_device = runtime
+                .as_ref()
+                .or(inner.runtime.as_ref())
+                .map(|r| r.context.device.clone());
+            (resources, runtime, poll_device)
+        };
+        for resources in &dropped_resources {
+            resources.destroy();
         }
-        inner.slots[index].leased = false;
-        inner.stats.in_flight -= 1;
-        inner.stats.available += 1;
-        if count_reuse {
-            // Reuse is counted on the next acquisition, not release.
+        drop(dropped_resources);
+        drop(dropped_runtime);
+        if let Some(device) = poll_device {
+            let _ = device.poll(wgpu::PollType::Poll);
         }
     }
 
-    fn retire(&self, index: usize) {
-        let mut inner = self.lock();
-        if !inner.slots[index].leased {
-            return;
+    fn finish_slot(&self, index: usize, retire: bool) {
+        let (dropped_resources, dropped_runtime, poll_device) = {
+            let mut inner = self.lock();
+            if !inner.slots[index].leased {
+                return;
+            }
+            inner.slots[index].leased = false;
+            inner.stats.in_flight -= 1;
+            if retire {
+                inner.slots[index].retired = true;
+                inner.stats.retired += 1;
+            } else {
+                inner.stats.available += 1;
+            }
+            if inner.stats.closed {
+                let resources = inner.slots[index].resources.take();
+                let runtime = if inner.stats.in_flight == 0 {
+                    inner.runtime.take()
+                } else {
+                    None
+                };
+                let poll_device = runtime
+                    .as_ref()
+                    .or(inner.runtime.as_ref())
+                    .map(|r| r.context.device.clone());
+                (resources, runtime, poll_device)
+            } else {
+                (None, None, None)
+            }
+        };
+        if let Some(resources) = dropped_resources {
+            resources.destroy();
+            drop(resources);
         }
-        inner.slots[index].leased = false;
-        inner.slots[index].retired = true;
-        inner.stats.in_flight -= 1;
-        inner.stats.retired += 1;
+        drop(dropped_runtime);
+        if let Some(device) = poll_device {
+            let _ = device.poll(wgpu::PollType::Poll);
+        }
+    }
+
+    fn release(&self, index: usize, _count_reuse: bool) {
+        self.finish_slot(index, false);
+    }
+
+    fn retire(&self, index: usize) {
+        self.finish_slot(index, true);
     }
 }
 
 impl Drop for FrameReservation {
     fn drop(&mut self) {
+        self.resources.take();
         if let Some(index) = self.slot.take() {
             self.state.release(index, false);
         }
@@ -476,10 +581,10 @@ impl Drop for FrameReservation {
 
 impl MediaFrame {
     pub fn width(&self) -> u32 {
-        self.resources.width
+        self.width
     }
     pub fn height(&self) -> u32 {
-        self.resources.height
+        self.height
     }
     pub fn format(&self) -> &'static str {
         self.format.name()
@@ -554,30 +659,29 @@ impl MediaFrame {
 
     pub fn plane_texture(&self, index: usize) -> Result<&wgpu::Texture> {
         self.ensure_live()?;
+        let resources = self
+            .resources
+            .as_ref()
+            .ok_or_else(|| anyhow!("GPU media frame lease has been released"))?;
         match (self.format, index) {
-            (MediaOutputFormat::Rgba8, 0) => Ok(&self.resources.rgba),
-            (MediaOutputFormat::I420, 0) => self
-                .resources
+            (MediaOutputFormat::Rgba8, 0) => Ok(&resources.rgba),
+            (MediaOutputFormat::I420, 0) => resources
                 .y
                 .as_ref()
                 .ok_or_else(|| anyhow!("missing Y plane")),
-            (MediaOutputFormat::I420, 1) => self
-                .resources
+            (MediaOutputFormat::I420, 1) => resources
                 .u
                 .as_ref()
                 .ok_or_else(|| anyhow!("missing U plane")),
-            (MediaOutputFormat::I420, 2) => self
-                .resources
+            (MediaOutputFormat::I420, 2) => resources
                 .v
                 .as_ref()
                 .ok_or_else(|| anyhow!("missing V plane")),
-            (_, 0) => self
-                .resources
+            (_, 0) => resources
                 .y
                 .as_ref()
                 .ok_or_else(|| anyhow!("missing Y plane")),
-            (_, 1) => self
-                .resources
+            (_, 1) => resources
                 .uv
                 .as_ref()
                 .ok_or_else(|| anyhow!("missing UV plane")),
@@ -617,8 +721,11 @@ impl MediaFrame {
         Ok(())
     }
 
-    pub(crate) fn worker(&self) -> &MediaWorker {
-        &self.state.worker
+    pub(crate) fn worker(&self) -> Result<Arc<MediaWorker>> {
+        self.context
+            .as_ref()
+            .map(|context| Arc::clone(&context.worker))
+            .ok_or_else(|| anyhow!("GPU media frame lease has been released"))
     }
 
     pub fn release(&mut self) -> Result<()> {
@@ -627,9 +734,11 @@ impl MediaFrame {
                 "external GPU use is pending; finish external work, restore every plane to requiredStateOnRelease, then call completeExternalUse()"
             )
         }
+        self.resources.take();
         if let Some(index) = self.slot.take() {
             self.state.release(index, true);
         }
+        self.context.take();
         Ok(())
     }
 
@@ -643,6 +752,7 @@ impl MediaFrame {
 
 impl Drop for MediaFrame {
     fn drop(&mut self) {
+        self.resources.take();
         if let Some(index) = self.slot.take() {
             if self.external_use_pending {
                 self.state.retire(index);
@@ -650,5 +760,6 @@ impl Drop for MediaFrame {
                 self.state.release(index, true);
             }
         }
+        self.context.take();
     }
 }
